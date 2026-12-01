@@ -63,6 +63,32 @@ impl Snake {
         self.alive
     }
 
+    pub fn direction(&self) -> Direction {
+        self.direction
+    }
+
+    pub fn pending_direction(&self) -> Option<Direction> {
+        self.pending_direction
+    }
+
+    /// Installs a snapshot. Occupancy is rebuilt from `segments` (head first).
+    pub fn restore(
+        segments: Vec<Point>,
+        direction: Direction,
+        pending_direction: Option<Direction>,
+        alive: bool,
+    ) -> Self {
+        let segments: VecDeque<Point> = segments.into();
+        let occupied = segments.iter().copied().collect();
+        Self {
+            segments,
+            occupied,
+            direction,
+            pending_direction,
+            alive,
+        }
+    }
+
     /// Accepts at most one turn per tick, relative to the last actual movement.
     pub fn set_direction(&mut self, direction: Direction) {
         if self.alive

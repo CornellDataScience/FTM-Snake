@@ -36,7 +36,7 @@ export interface LobbyPlayer {
 }
 
 export type ClientMessage =
-  | { type: "join"; name: string }
+  | { type: "join"; name: string; player_id?: string }
   | { type: "direction"; direction: Direction; sequence?: number }
   | { type: "set_ready"; ready: boolean }
   | { type: "leave" }

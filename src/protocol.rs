@@ -9,6 +9,9 @@ use crate::{Point, player::Direction};
 pub enum ClientMessage {
     Join {
         name: String,
+        /// Reattach this roster id. Absent means a new player; `--NONE` ignores it.
+        #[serde(default)]
+        player_id: Option<String>,
     }, // "join"
     Direction {
         direction: Direction,
@@ -80,4 +83,35 @@ pub struct LobbyPlayer {
     pub ready: bool,
     /// Network disconnect; player stays in the list when true.
     pub disconnected: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn join_without_player_id_is_a_new_player() {
+        let message: ClientMessage =
+            serde_json::from_str(r#"{"type":"join","name":"Ada"}"#).unwrap();
+        assert!(matches!(
+            message,
+            ClientMessage::Join {
+                ref name,
+                player_id: None,
+            } if name == "Ada"
+        ));
+    }
+
+    #[test]
+    fn join_with_player_id_names_the_roster_entry() {
+        let message: ClientMessage =
+            serde_json::from_str(r#"{"type":"join","name":"Ada","player_id":"7"}"#).unwrap();
+        assert!(matches!(
+            message,
+            ClientMessage::Join {
+                player_id: Some(id),
+                ..
+            } if id == "7"
+        ));
+    }
 }

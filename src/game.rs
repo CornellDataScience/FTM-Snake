@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use rand::{Rng, seq::IteratorRandom};
+use serde::{Deserialize, Serialize};
 
 use crate::{
     Board, LOCAL_PLAYER_COUNT, Point,
@@ -9,7 +10,7 @@ use crate::{
     snake::Snake,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Status {
     Running,
     /// Index of the last snake left alive.
@@ -59,6 +60,25 @@ impl Game {
         Ok(game)
     }
 
+    /// Installs a handed-off board. Does not deal snakes or refill apples.
+    pub fn restore(
+        board: Board,
+        apple_count: usize,
+        snakes: Vec<Snake>,
+        apples: Vec<Point>,
+        status: Status,
+        head_on: Option<(Point, Point)>,
+    ) -> Self {
+        Self {
+            board,
+            snakes,
+            apple_count,
+            apples,
+            status,
+            head_on,
+        }
+    }
+
     pub fn board(&self) -> Board {
         self.board
     }
@@ -67,6 +87,9 @@ impl Game {
     }
     pub fn apples(&self) -> &[Point] {
         &self.apples
+    }
+    pub fn apple_count(&self) -> usize {
+        self.apple_count
     }
     pub fn status(&self) -> Status {
         self.status

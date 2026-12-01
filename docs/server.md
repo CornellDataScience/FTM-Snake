@@ -78,7 +78,8 @@ The browser protocol includes reserved message types for future features;
   roster, readiness and match creation are replicated before starting replicas.
 - For Paxos, build on `src/consensus/` and [its interface guide](consensus.md).
   `LocalProposer` is only a local test adapter. Wiring it to `--PAXOS` would not
-  implement Paxos. Primary/backup will need its own protocol and runtime.
+  implement Paxos. Primary/backup has its own view service and snapshot; see
+  [its guide](primary-backup.md). `--PB` does not run the match yet.
 
 `cargo test --all-targets` covers mode parsing, unavailable modes, game rules,
 lobby lifecycle, standalone timing and the separate consensus contracts.

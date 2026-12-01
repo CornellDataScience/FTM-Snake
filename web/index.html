@@ -15,6 +15,10 @@
         <label for="lobby-ip-input">Lobby IP</label>
         <input id="lobby-ip-input" type="text" placeholder="192.168.1.10:8080" aria-describedby="lobby-ip-help" autocomplete="off" autocapitalize="none" spellcheck="false" required />
         <small id="lobby-ip-help">Host IP or hostname, optional port (default 8080), or ws:// / wss:// URL.</small>
+        <label class="view-server">
+          <input id="view-server-input" type="checkbox" />
+          <span>This address is the view server</span>
+        </label>
         <button type="submit">Play</button>
       </form>
     </main>

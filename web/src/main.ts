@@ -1,4 +1,9 @@
-import { DEFAULT_SERVER_URL, resolveServerUrl, ServerConnection } from "./connection";
+import {
+  DEFAULT_SERVER_URL,
+  lookupPrimary,
+  resolveServerUrl,
+  ServerConnection,
+} from "./connection";
 import type { Direction, GameState, LobbyPlayer, ServerMessage } from "./protocol";
 import { EMPTY_BOARD, drawGame, playerColor } from "./render";
 
@@ -8,6 +13,7 @@ const joinView = $<HTMLElement>("join-view");
 const joinForm = $<HTMLFormElement>("join-form");
 const nameInput = $<HTMLInputElement>("name-input");
 const lobbyIpInput = $<HTMLInputElement>("lobby-ip-input");
+const viewServerInput = $<HTMLInputElement>("view-server-input");
 const gameView = $<HTMLElement>("game-view");
 const canvas = $<HTMLCanvasElement>("board");
 const score = $<HTMLSpanElement>("score");
@@ -34,10 +40,18 @@ const KEY_DIRECTIONS: Record<string, Direction> = {
 
 let connection: ServerConnection | null = null;
 let playerId: string | null = null;
+let lastDirection: Direction | null = null;
 let state: GameState = EMPTY_BOARD;
 /** Whether the server lists this player as ready. */
 let ready = false;
 let inRound = false;
+/** The address in the lobby field is a view server, not the game server. */
+let useViewServer = false;
+let activeViewUrl: string | null = null;
+let joinedName = "";
+/** Bumped on a new Play or Leave so an older lookup cannot reconnect. */
+let generation = 0;
+const RECONNECT_DELAY_MS = 500;
 
 lobbyIpInput.value = DEFAULT_SERVER_URL;
 lobbyIpInput.addEventListener("input", () => lobbyIpInput.setCustomValidity(""));
@@ -46,15 +60,9 @@ joinForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const name = nameInput.value.trim();
   if (!name) return;
-  let current: ServerConnection;
+  let address: string;
   try {
-    const serverUrl = resolveServerUrl(lobbyIpInput.value);
-    current = new ServerConnection(serverUrl, {
-      onOpen: () => connection === current && current.send({ type: "join", name }),
-      // Ignore events from a connection the player already left.
-      onMessage: (message) => connection === current && handleMessage(message),
-      onClose: () => connection === current && showOverlay("Disconnected from the game server"),
-    });
+    address = resolveServerUrl(lobbyIpInput.value);
   } catch (error) {
     lobbyIpInput.setCustomValidity(
       error instanceof Error ? error.message : "Enter a valid lobby address.",
@@ -62,15 +70,29 @@ joinForm.addEventListener("submit", (event) => {
     lobbyIpInput.reportValidity();
     return;
   }
-  connection = current;
+  const generationId = ++generation;
+  joinedName = name;
+  useViewServer = viewServerInput.checked;
+  activeViewUrl = useViewServer ? address : null;
+  connection?.close();
+  connection = null;
   playerName.textContent = name;
   showGame(true);
-  showOverlay("Connecting…");
+  if (useViewServer) {
+    showOverlay("Contacting the view server…");
+    void connectThroughView(address, generationId);
+  } else {
+    showOverlay("Connecting…");
+    connectGame(address, generationId);
+  }
 });
 
 readyButton.addEventListener("click", () => connection?.send({ type: "set_ready", ready: !ready }));
 
 leaveButton.addEventListener("click", () => {
+  generation += 1;
+  useViewServer = false;
+  activeViewUrl = null;
   connection?.close();
   connection = null;
   showGame(false);
@@ -80,6 +102,7 @@ window.addEventListener("keydown", (event) => {
   const direction = KEY_DIRECTIONS[event.key];
   if (!connection || !direction || !inRound) return;
   event.preventDefault();
+  lastDirection = direction;
   connection.send({ type: "direction", direction });
 });
 
@@ -150,10 +173,63 @@ function showOverlay(text: string, withLobby = false): void {
   overlay.hidden = false;
 }
 
+/** Opens the game socket. A stored id means this is a rejoin, so the last turn is sent again. */
+function connectGame(serverUrl: string, generationId: number): void {
+  const current = new ServerConnection(serverUrl, {
+    onOpen: () => {
+      if (connection !== current || generationId !== generation) return;
+      const rejoinId = playerId;
+      if (rejoinId) {
+        current.send({ type: "join", name: joinedName, player_id: rejoinId });
+        if (lastDirection) current.send({ type: "direction", direction: lastDirection });
+      } else {
+        current.send({ type: "join", name: joinedName });
+      }
+    },
+    // Ignore events from a connection the player already left.
+    onMessage: (message) =>
+      connection === current && generationId === generation && handleMessage(message),
+    onClose: () => {
+      if (connection !== current || generationId !== generation) return;
+      connection = null;
+      const viewUrl = activeViewUrl;
+      if (useViewServer && viewUrl) {
+        showOverlay("Reconnecting…");
+        window.setTimeout(() => {
+          if (generationId === generation) connectThroughView(viewUrl, generationId);
+        }, RECONNECT_DELAY_MS);
+      } else {
+        showOverlay("Disconnected from the game server");
+      }
+    },
+  });
+  connection = current;
+}
+
+/** Looks up the primary, then opens that game socket. Repeats only after the lookup fails. */
+function connectThroughView(viewUrl: string, generationId: number): void {
+  void lookupPrimary(viewUrl).then(
+    (gameUrl) => {
+      if (generationId !== generation) return;
+      showOverlay("Connecting…");
+      connectGame(gameUrl, generationId);
+    },
+    (error: unknown) => {
+      if (generationId !== generation) return;
+      const message = error instanceof Error ? error.message : "Could not find the primary.";
+      showOverlay(message);
+      window.setTimeout(() => {
+        if (generationId === generation) connectThroughView(viewUrl, generationId);
+      }, RECONNECT_DELAY_MS);
+    },
+  );
+}
+
 function showGame(inGame: boolean): void {
   joinView.hidden = inGame;
   gameView.hidden = !inGame;
   playerId = null;
+  lastDirection = null;
   state = EMPTY_BOARD;
   inRound = false;
   ready = false;

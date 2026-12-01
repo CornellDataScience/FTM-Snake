@@ -25,6 +25,59 @@ export function resolveServerUrl(address: string): string {
 }
 
 const HEARTBEAT_INTERVAL_MS = 25;
+const VIEW_LOOKUP_TIMEOUT_MS = 2000;
+
+interface ViewReply {
+  type?: string;
+  url?: string;
+  message?: string;
+}
+
+/** Asks the view server who the primary is, reads one reply, and closes. */
+export function lookupPrimary(viewUrl: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(viewUrl);
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      finish(() => reject(new Error("The view server did not answer.")));
+    }, VIEW_LOOKUP_TIMEOUT_MS);
+
+    const finish = (settle: () => void) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      socket.close();
+      settle();
+    };
+
+    socket.addEventListener("open", () => {
+      socket.send(JSON.stringify({ type: "primary" }));
+    });
+    socket.addEventListener("message", (event) => {
+      let reply: ViewReply;
+      try {
+        reply = JSON.parse(String(event.data)) as ViewReply;
+      } catch {
+        finish(() => reject(new Error("The view server sent an unreadable reply.")));
+        return;
+      }
+      if (reply.type === "contact" && reply.url) {
+        const url = reply.url;
+        finish(() => resolve(url));
+      } else if (reply.type === "error") {
+        finish(() => reject(new Error(reply.message || "no primary")));
+      } else {
+        finish(() => reject(new Error("The view server sent an unexpected reply.")));
+      }
+    });
+    socket.addEventListener("error", () => {
+      finish(() => reject(new Error("Could not reach the view server.")));
+    });
+    socket.addEventListener("close", () => {
+      finish(() => reject(new Error("The view server closed before answering.")));
+    });
+  });
+}
 
 export interface ConnectionHandlers {
   onOpen(): void;

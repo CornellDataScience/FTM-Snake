@@ -4,10 +4,14 @@ pub mod consensus;
 pub mod game;
 pub mod lobby;
 pub mod player;
+pub mod primary_backup;
 pub mod protocol;
 pub mod round;
 pub mod server;
 pub mod snake;
+
+pub use primary_backup::handoff;
+pub use primary_backup::view;
 
 pub type Point = (i16, i16);
 

@@ -90,7 +90,7 @@ async fn handle(mut socket: WebSocket, game: GameHandle) {
 async fn join(socket: &mut WebSocket, game: &GameHandle, outbox: lobby::Outbox) -> Option<String> {
     while let Some(text) = next_text(socket).await {
         // Before joining, every other message is ignored.
-        let Ok(ClientMessage::Join { name }) = serde_json::from_str(&text) else {
+        let Ok(ClientMessage::Join { name, .. }) = serde_json::from_str(&text) else {
             continue;
         };
         let (reply, answer) = oneshot::channel();

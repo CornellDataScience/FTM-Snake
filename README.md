@@ -254,8 +254,15 @@ students implement elections and quorum logic.
 The existing scaffold provides an ordered log, seeded game adapter, input
 batching, and decided-and-executed receipts. One unresolved fresh tick blocks the
 next proposal while inputs keep queuing. Recovery no-ops consume log slots
-without moving the game. `--PB` is also a reserved mode; no primary/backup
-implementation exists yet.
+without moving the game.
+
+## Primary/backup
+
+A view server names one primary and one backup. The primary would run the
+match and send snapshots to the backup. See [the primary/backup guide](docs/primary-backup.md)
+for membership, the snapshot, and what the browser does when the primary
+changes. The view service, snapshot, and browser lookup exist. `--PB` still
+exits until the game runtime is connected.
 
 For an isolated local test, set `SNAKE_BIND_ADDRESS=127.0.0.1:18080` before the
 server command. The default remains `0.0.0.0:8080`; the normal Vite proxy expects

@@ -29,6 +29,15 @@ impl Round {
         Ok(Self { game, owners, rng })
     }
 
+    /// Installs a handed-off match without dealing snakes or apples.
+    pub fn restore(game: Game, owners: Vec<String>) -> Self {
+        Self {
+            game,
+            owners,
+            rng: StdRng::from_entropy(),
+        }
+    }
+
     pub fn game(&self) -> &Game {
         &self.game
     }
