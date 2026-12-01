@@ -1,0 +1,107 @@
+src/snake.rs
+  s_fd0d17ab18124e::t_88fa12a9c4a13b 66-91
+src/lib.rs
+  s_fd0d17ab18124e::t_13ceccd5826468 7,13-14
+  s_fd0d17ab18124e::t_0b122d74fe77a7 15
+docs/primary-backup-runtime-plan.md
+  s_d6b3624b73c072::t_af4ea13bd71f01 1-3
+  s_d6b3624b73c072::t_27cf4ea14b6f4e 59
+  s_d6b3624b73c072::t_a28921bf62411b 7
+  s_d6b3624b73c072::t_7b68ab17c96601 17
+  s_d6b3624b73c072::t_0d8f5f98363b68 4-6
+  s_d6b3624b73c072::t_4442854c08658e 8-10,14-16
+  s_d6b3624b73c072::t_89ef2ff914d8f4 18-20,56-58
+  s_d6b3624b73c072::t_0d1e7cbdfcfbf5 60-62
+src/round.rs
+  s_fd0d17ab18124e::t_89003054ca0d5f 33-40
+  s_fd0d17ab18124e::t_69d5e3b2f8e6f0 32
+web/src/connection.ts
+  s_fd0d17ab18124e::t_f3e57b1b43a58f 28-80
+src/primary_backup/mod.rs
+  s_fd0d17ab18124e::t_88448cc73568d0 1-2
+  s_fd0d17ab18124e::t_60fb6cb6620806 3-6
+src/primary_backup/handoff.rs
+  s_fd0d17ab18124e::t_4d4671f079c73e 23
+  s_fd0d17ab18124e::t_a74f3a61453c64 20-22
+  s_fd0d17ab18124e::t_76b4f331db567c 24-26
+docs/primary-backup.md
+  s_fd0d17ab18124e::t_c1cab104db5437 1-119
+docs/server.md
+  s_fd0d17ab18124e::t_9807ca9e0bbbae 81-82
+README.md
+  s_fd0d17ab18124e::t_9877c1286083d5 257-265
+web/src/style.css
+  s_fd0d17ab18124e::t_3ef115626a3cc8 65-82
+src/bin/view.rs
+  s_fd0d17ab18124e::t_fd7fe6cb6b3ccc 1
+  s_fd0d17ab18124e::t_691ede45a80d30 2,6
+  s_fd0d17ab18124e::t_e495b6ef5bf4ee 3-5,7
+src/primary_backup/server.rs
+  s_fd0d17ab18124e::t_96215a0254056a 2-123
+  s_fd0d17ab18124e::t_12f7df4be51f09 1
+web/src/protocol.ts
+  s_fd0d17ab18124e::t_6beb1870c0a292 39
+web/src/main.ts
+  s_fd0d17ab18124e::t_441bb1b082efd8 1-6
+  s_fd0d17ab18124e::t_f435cc3bf48b5d 195-196,198-200
+  s_fd0d17ab18124e::t_238f6cdd3b6f83 63,65,73-78,81-87,93-95,105
+  s_fd0d17ab18124e::t_ef03f7a656d859 176-194,197,201-227,232
+  s_fd0d17ab18124e::t_af23ebd09c720f 43,48-54
+  s_fd0d17ab18124e::t_194f7458f66d3e 16
+src/server/connection.rs
+  s_fd0d17ab18124e::t_c90e5eb74697fe 93
+docs/view-snapshot-browser-plan.md
+  s_d6b3624b73c072::t_17a628e47b5629 37
+  s_d6b3624b73c072::t_cc3d9369d79713 7
+  s_d6b3624b73c072::t_ffeb95422657a6 1-3
+  s_d6b3624b73c072::t_de3d81ba747511 21
+  s_d6b3624b73c072::t_d7877768c1e398 23
+  s_d6b3624b73c072::t_c46dda53397d89 47
+  s_d6b3624b73c072::t_e513b2d31fbf58 4-6
+  s_d6b3624b73c072::t_f97d4e19ff18a0 8-10,18-20
+  s_d6b3624b73c072::t_b81f9f9080399d 22
+  s_d6b3624b73c072::t_0422c5e0ebe777 24-26,34-36
+  s_d6b3624b73c072::t_ae601af833ea35 38-40,44-46
+  s_d6b3624b73c072::t_a1dda66fef6b22 48-50
+src/game.rs
+  s_fd0d17ab18124e::t_ea3f5a03253202 4,13
+  s_fd0d17ab18124e::t_44fa61c4848eff 64-81
+  s_fd0d17ab18124e::t_56911c4bd85a9b 91-93
+  s_fd0d17ab18124e::t_cbddc528ab1d47 63
+web/index.html
+  s_fd0d17ab18124e::t_956fc0f30fcdcd 18-21
+src/primary_backup/view.rs
+  s_fd0d17ab18124e::t_7059c7825acd35 56
+  s_fd0d17ab18124e::t_e0eec42f50ccf7 115
+  s_fd0d17ab18124e::t_8e21279f5cb1b2 53-55
+  s_fd0d17ab18124e::t_5bbdb36ab7f161 57-59,112-114
+  s_fd0d17ab18124e::t_834a761bf4dafe 116-118
+src/protocol.rs
+  s_fd0d17ab18124e::t_03521f5b684872 13-14
+  s_fd0d17ab18124e::t_8d3f6b22212419 87-117
+  s_fd0d17ab18124e::t_a448e78ce105e5 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "04cb276ce3a9ef71e1eafc9791109c3257072999",
+  "prompts": {},
+  "sessions": {
+    "s_d6b3624b73c072": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "8ecc3e39-a2cc-454c-a0e7-2e5b371a1847",
+        "model": "grok-4.7"
+      },
+      "human_author": "Ella Schneyer <emschneyer@gmail.com>"
+    },
+    "s_fd0d17ab18124e": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "03d8c81d-0057-4cac-adf3-509f17cd6603",
+        "model": "grok-4.7"
+      },
+      "human_author": "Ella Schneyer <emschneyer@gmail.com>"
+    }
+  }
+}
