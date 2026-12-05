@@ -1,6 +1,7 @@
 use super::{
     acceptor::{AcceptorError, AcceptorState},
     batcher::InputBatcher,
+    cluster::{self, Cluster, Receipt},
     paxos::PaxosServer,
     proposer::{LocalProposer, ProposalOutcome, ProposalResult, Proposer},
     replica::{ExecutionError, Replica},
@@ -514,54 +515,399 @@ fn peer_messages_use_the_lecture_names_on_the_wire() {
 }
 
 #[test]
-fn distributed_handlers_are_still_placeholders_and_never_decide() {
+fn paxos_handlers_validate_membership_ballots_and_quorums() {
     let mut paxos = PaxosServer::new(1, vec![1, 2, 3]);
+    // Outsiders never affect state.
     for message in lecture_messages() {
-        assert!(matches!(
-            paxos.on_message(2, message),
-            Err(ProtocolError::Unsupported(_))
-        ));
+        assert!(paxos.on_message(9, message).unwrap().is_empty());
     }
-    for timer in [
-        TimerEvent::Heartbeat,
-        TimerEvent::HeartbeatCheck,
-        TimerEvent::P1aRetry,
-        TimerEvent::P2aRetry,
-    ] {
-        assert!(matches!(
-            paxos.on_timer(timer),
-            Err(ProtocolError::Unsupported(_))
-        ));
-    }
-    let ballot = Ballot {
-        counter: 1,
-        node_id: 1,
+    assert_eq!(paxos.acceptor().ballot(), None);
+
+    // Campaign: P1a goes to every member, including ourselves.
+    let effects = paxos.start_election();
+    let ballot = match paxos.leader_state() {
+        LeaderState::Scouting(ballot) => ballot,
+        other => panic!("{other:?}"),
     };
-    let plan = RecoveryPlan {
+    assert_eq!(
         ballot,
-        proposals: vec![(Slot(0), Command::Noop)],
-        through: Some(Slot(0)),
+        Ballot {
+            counter: 1,
+            node_id: 1
+        }
+    );
+    let p1a_targets: Vec<_> = effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Send {
+                to,
+                message: PaxosMessage::P1a { .. },
+            } => Some(*to),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(p1a_targets, [1, 2, 3]);
+    let reply = paxos.on_p1a(1, ballot, Slot(0)).unwrap();
+    assert!(matches!(
+        &reply[0],
+        Effect::Send {
+            to: 1,
+            message: PaxosMessage::P1b { .. }
+        }
+    ));
+
+    // One P1b (our own) is not a majority; a repeat from the same node still isn't.
+    let empty = AcceptedHistory::Complete(vec![]);
+    assert!(paxos.on_p1b(1, ballot, empty.clone()).unwrap().is_empty());
+    assert!(paxos.on_p1b(1, ballot, empty.clone()).unwrap().is_empty());
+    let accepted = PValue {
+        ballot: Ballot {
+            counter: 0,
+            node_id: 3,
+        },
+        slot: Slot(1),
+        command: Command::Tick(batch(0, vec![])),
     };
-    assert!(matches!(
-        paxos.begin_recovery(&plan),
-        Err(ProtocolError::Unsupported(_))
-    ));
-    assert!(matches!(
-        paxos.on_recovery_executed(plan.through),
-        Err(ProtocolError::Unsupported(_))
-    ));
+    let effects = paxos
+        .on_p1b(2, ballot, AcceptedHistory::Complete(vec![accepted.clone()]))
+        .unwrap();
+    let plan = effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::Phase1Complete(plan) => Some(plan.clone()),
+            _ => None,
+        })
+        .expect("majority completes phase 1");
+    // Slot 0 is a proven hole (no-op); slot 1 keeps its accepted command.
+    assert_eq!(
+        plan.proposals,
+        vec![
+            (Slot(0), Command::Noop),
+            (Slot(1), accepted.command.clone())
+        ]
+    );
+    assert_eq!(plan.through, Some(Slot(1)));
+
+    paxos.begin_recovery(&plan).unwrap();
+    assert_eq!(
+        paxos.propose(&batch(0, vec![])).outcome,
+        ProposalOutcome::Recovering
+    );
+    let result = paxos.repropose(Slot(1), &accepted.command);
+    assert_eq!(result.outcome, ProposalOutcome::Proposed(Slot(1)));
+    let reproposed = PValue {
+        ballot,
+        ..accepted.clone()
+    };
+    // A stale or mismatched P2b never counts; a majority of matching ones decides.
+    assert!(paxos.on_p2b(2, accepted.clone()).unwrap().is_empty());
+    assert!(paxos.on_p2b(2, reproposed.clone()).unwrap().is_empty());
+    assert!(paxos.on_p2b(2, reproposed.clone()).unwrap().is_empty());
+    let effects = paxos.on_p2b(3, reproposed).unwrap();
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Decision(d) if d.slot == Slot(1)))
+    );
+    assert_eq!(
+        effects
+            .iter()
+            .filter(|e| matches!(
+                e,
+                Effect::Send {
+                    message: PaxosMessage::Decision(_),
+                    ..
+                }
+            ))
+            .count(),
+        2
+    );
+    // Not ready until slot 0 is executed too, then Active.
+    assert!(paxos.on_recovery_executed(None).unwrap().is_empty());
     assert!(matches!(
         paxos.activate(ballot),
-        Err(ProtocolError::Unsupported(_))
+        Err(ProtocolError::RecoveryNotExecuted)
     ));
+    paxos.on_executed(Slot(0));
+    paxos.on_executed(Slot(1));
+    assert!(matches!(
+        paxos.on_recovery_executed(Some(Slot(1))).unwrap()[..],
+        [Effect::LeaderReady(b)] if b == ballot
+    ));
+    paxos.activate(ballot).unwrap();
+    assert_eq!(
+        paxos.propose(&batch(1, vec![])).outcome,
+        ProposalOutcome::Proposed(Slot(2))
+    );
+    assert_eq!(
+        paxos.propose(&batch(1, vec![])).outcome,
+        ProposalOutcome::Busy
+    );
+
+    // A higher ballot preempts us; a lower P2a is answered with Preempted.
+    let higher = Ballot {
+        counter: 5,
+        node_id: 2,
+    };
+    paxos
+        .on_message(
+            2,
+            PaxosMessage::P1a {
+                ballot: higher,
+                from_slot: Slot(0),
+            },
+        )
+        .unwrap();
     assert_eq!(paxos.leader_state(), LeaderState::Follower);
-    assert_eq!(paxos.acceptor().ballot(), None);
-    assert!(paxos.scout().is_none());
-    assert!(paxos.commander().is_none());
-    let result = paxos.propose(&batch(0, vec![]));
-    assert_eq!(result.outcome, ProposalOutcome::NotLeader);
-    assert!(result.effects.is_empty());
-    let result = paxos.repropose(Slot(0), &Command::Noop);
-    assert_eq!(result.outcome, ProposalOutcome::Unsupported);
-    assert!(result.effects.is_empty());
+    let reply = paxos
+        .on_p2a(
+            3,
+            PValue {
+                ballot,
+                slot: Slot(3),
+                command: Command::Noop,
+            },
+        )
+        .unwrap();
+    assert!(matches!(
+        &reply[..],
+        [Effect::Send { to: 3, message: PaxosMessage::Preempted { ballot: b } }] if *b == higher
+    ));
+    // The next campaign goes above every ballot seen.
+    paxos.start_election();
+    assert!(matches!(paxos.leader_state(), LeaderState::Scouting(b) if b > higher));
+}
+
+#[test]
+fn conflicting_decisions_are_reported_not_executed() {
+    let mut paxos = PaxosServer::new(1, vec![1, 2, 3]);
+    let first = Decision {
+        slot: Slot(0),
+        command: Command::Noop,
+    };
+    assert_eq!(
+        paxos
+            .on_message(2, PaxosMessage::Decision(first.clone()))
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        paxos
+            .on_message(2, PaxosMessage::Decision(first))
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        paxos.on_message(2, PaxosMessage::Decision(decision(0, 0, vec![]))),
+        Err(ProtocolError::ConflictingDecision(Slot(0)))
+    ));
+}
+
+/// A long, empty board so the game keeps running for the whole test.
+fn long_config() -> GameConfig {
+    GameConfig {
+        board: Board {
+            width: 400,
+            height: 60,
+        },
+        apple_count: 4,
+    }
+}
+
+fn cluster(nodes: usize) -> Cluster {
+    Cluster::new(long_config(), vec!["a".into(), "b".into()], 7, nodes).unwrap()
+}
+
+fn run(cluster: &mut Cluster, ms: u64) -> Vec<Receipt> {
+    let mut receipts = Vec::new();
+    for _ in 0..ms / cluster::STEP.as_millis() as u64 {
+        receipts.extend(cluster.step().receipts);
+    }
+    receipts
+}
+
+fn leaders(cluster: &Cluster, nodes: u64) -> Vec<NodeId> {
+    (1..=nodes)
+        .filter(|&id| {
+            cluster.is_alive(id)
+                && matches!(cluster.paxos(id).leader_state(), LeaderState::Active(_))
+        })
+        .collect()
+}
+
+/// Every pair of replicas agrees on every slot both have executed.
+fn assert_consistent(cluster: &Cluster, alive: &[NodeId]) {
+    assert!(cluster.errors().is_empty(), "{:?}", cluster.errors());
+    for &a in alive {
+        for &b in alive {
+            let (ra, rb) = (cluster.node_replica(a), cluster.node_replica(b));
+            let common = ra.slot_num().min(rb.slot_num()).0;
+            for slot in 0..common {
+                assert_eq!(
+                    cluster.paxos(a).decided(Slot(slot)),
+                    cluster.paxos(b).decided(Slot(slot)),
+                    "nodes {a} and {b} disagree on slot {slot}"
+                );
+            }
+            if ra.slot_num() == rb.slot_num() {
+                let heads = |r: &Replica| {
+                    r.game()
+                        .snakes()
+                        .iter()
+                        .map(|s| s.head())
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(heads(ra), heads(rb));
+                assert_eq!(ra.game().apples(), rb.game().apples());
+            }
+        }
+    }
+}
+
+#[test]
+fn cluster_elects_a_leader_and_replicates_ticks_at_ten_per_second() {
+    let mut cluster = cluster(3);
+    run(&mut cluster, 2_000);
+    assert_eq!(leaders(&cluster, 3), [1]);
+    let ticks = cluster.replica().next_tick().0;
+    assert!((17..=20).contains(&ticks), "{ticks} ticks in 2 s");
+    for id in 2..=3 {
+        let behind = ticks - cluster.node_replica(id).next_tick().0;
+        assert!(behind <= 1, "follower {id} is {behind} ticks behind");
+    }
+    assert_consistent(&cluster, &[1, 2, 3]);
+}
+
+#[test]
+fn inputs_are_decided_once_and_receipted() {
+    let mut cluster = cluster(3);
+    run(&mut cluster, 500);
+    cluster.input("a", Direction::Down, Some(0));
+    cluster.input("a", Direction::Down, Some(0)); // Browser retry.
+    let receipts = run(&mut cluster, 300);
+    assert_eq!(
+        receipts
+            .iter()
+            .filter(|r| r.player_id == "a" && r.sequence == 0)
+            .count(),
+        1
+    );
+    assert!(!receipts[0].duplicate);
+    let head = cluster.replica().game().snakes()[0].head();
+    run(&mut cluster, 200);
+    assert!(
+        cluster.replica().game().snakes()[0].head().1 > head.1,
+        "moving down"
+    );
+}
+
+#[test]
+fn leader_crash_elects_a_new_leader_without_losing_inputs() {
+    let mut cluster = cluster(3);
+    run(&mut cluster, 1_000);
+    let before = cluster.replica().next_tick().0;
+    cluster.input("a", Direction::Down, Some(0));
+    cluster.destroy(1).unwrap();
+    let receipts = run(&mut cluster, 2_000);
+    let new_leaders = leaders(&cluster, 3);
+    assert_eq!(new_leaders.len(), 1);
+    assert_ne!(new_leaders[0], 1);
+    assert!(
+        cluster.replica().next_tick().0 >= before + 10,
+        "the game kept going"
+    );
+    assert!(
+        receipts
+            .iter()
+            .any(|r| r.player_id == "a" && r.sequence == 0),
+        "the input queued at the followers survived the failover"
+    );
+    assert_consistent(&cluster, &[2, 3]);
+    assert!(cluster.destroy(1).is_err());
+    assert!(cluster.destroy(4).is_err());
+}
+
+#[test]
+fn five_nodes_survive_two_leader_crashes_but_not_a_third_crash() {
+    let mut cluster = cluster(5);
+    run(&mut cluster, 1_000);
+    let mut dead = Vec::new();
+    for _ in 0..2 {
+        let leader = leaders(&cluster, 5)[0];
+        cluster.destroy(leader).unwrap();
+        dead.push(leader);
+        let before = cluster.replica().next_tick().0;
+        run(&mut cluster, 1_500);
+        assert!(cluster.replica().next_tick().0 > before + 5);
+    }
+    let alive: Vec<_> = (1..=5).filter(|id| !dead.contains(id)).collect();
+    assert_consistent(&cluster, &alive);
+    cluster.destroy(alive[0]).unwrap();
+    assert!(!cluster.has_quorum());
+    run(&mut cluster, 500);
+    let frozen = cluster.replica().next_tick();
+    run(&mut cluster, 1_000);
+    assert_eq!(
+        cluster.replica().next_tick(),
+        frozen,
+        "no majority, no progress"
+    );
+}
+
+#[test]
+fn crashing_a_follower_does_not_pause_the_game() {
+    let mut cluster = cluster(3);
+    run(&mut cluster, 500);
+    cluster.destroy(3).unwrap();
+    let before = cluster.replica().next_tick().0;
+    run(&mut cluster, 1_000);
+    assert!(cluster.replica().next_tick().0 >= before + 9);
+    assert_eq!(leaders(&cluster, 3), [1]);
+    let view = cluster.view();
+    assert_eq!(view.view_node, 1);
+    assert!(view.has_quorum);
+    assert_eq!(view.nodes[2].role, crate::protocol::NodeRole::Crashed);
+    assert!(
+        view.nodes[0]
+            .log
+            .iter()
+            .any(|s| s.status == crate::protocol::SlotStatus::Executed)
+    );
+}
+
+#[test]
+fn random_minority_crashes_never_break_agreement_or_liveness() {
+    use rand::{Rng, SeedableRng, rngs::StdRng};
+    for seed in 0..40 {
+        let mut rng = StdRng::seed_from_u64(seed);
+        let nodes = [3usize, 4, 5, 7][seed as usize % 4];
+        let mut cluster =
+            Cluster::new(long_config(), vec!["a".into(), "b".into()], seed, nodes).unwrap();
+        let mut dead = Vec::new();
+        let tolerated = (nodes - 1) / 2;
+        for _ in 0..tolerated {
+            run(&mut cluster, rng.gen_range(1..80) * 10);
+            if rng.gen_bool(0.5) {
+                cluster.input("b", Direction::Up, None);
+            }
+            let victim = loop {
+                let id = rng.gen_range(1..=nodes as u64);
+                if !dead.contains(&id) {
+                    break id;
+                }
+            };
+            cluster.destroy(victim).unwrap();
+            dead.push(victim);
+        }
+        let before = cluster.replica().next_tick().0;
+        run(&mut cluster, 2_000);
+        let alive: Vec<_> = (1..=nodes as u64).filter(|id| !dead.contains(id)).collect();
+        assert_consistent(&cluster, &alive);
+        assert_eq!(leaders(&cluster, nodes as u64).len(), 1, "seed {seed}");
+        assert!(
+            cluster.replica().next_tick().0 >= before + 10,
+            "seed {seed}: the cluster stalled"
+        );
+    }
 }

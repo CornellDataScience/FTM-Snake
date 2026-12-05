@@ -1,6 +1,14 @@
 import { DEFAULT_SERVER_URL, resolveServerUrl, ServerConnection } from "./connection";
 import type { Direction, GameState, LobbyPlayer, ServerMessage } from "./protocol";
 import { EMPTY_BOARD, drawGame, playerColor } from "./render";
+import {
+  addNotice,
+  onDestroyRequest,
+  resetCluster,
+  setRoundActive,
+  setSaboteur,
+  showCluster,
+} from "./cluster";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -68,6 +76,8 @@ joinForm.addEventListener("submit", (event) => {
   showOverlay("Connecting…");
 });
 
+onDestroyRequest((nodeId) => connection?.send({ type: "destroy_node", node_id: nodeId }));
+
 readyButton.addEventListener("click", () => connection?.send({ type: "set_ready", ready: !ready }));
 
 leaveButton.addEventListener("click", () => {
@@ -95,6 +105,7 @@ function handleMessage(message: ServerMessage): void {
       showLobby(message.players);
       break;
     case "state": {
+      if (!inRound) setRoundActive(true);
       inRound = true;
       showState(message.state);
       // Eliminated players can watch until the whole round finishes.
@@ -103,6 +114,7 @@ function handleMessage(message: ServerMessage): void {
     }
     case "game_over": {
       inRound = false;
+      setRoundActive(false);
       showState(message.state);
       const winner = state.snakes.find((snake) => snake.id === message.winner_id);
       const result = !winner ? "Draw!" : winner.id === playerId ? "You win!" : `${winner.name} wins!`;
@@ -112,6 +124,21 @@ function handleMessage(message: ServerMessage): void {
     }
     case "error":
       showOverlay(message.message);
+      break;
+    case "cluster":
+      showCluster(message.cluster);
+      break;
+    case "role":
+      // Sent once at the start of every --PAXOS round: start a fresh panel.
+      resetCluster(true);
+      setRoundActive(inRound);
+      setSaboteur(message.saboteur);
+      addNotice(message.saboteur ? "You are a saboteur this round" : "New round: Paxos cluster started");
+      break;
+    case "notice":
+      addNotice(message.message);
+      break;
+    case "input_applied":
       break;
   }
 }
@@ -157,6 +184,7 @@ function showGame(inGame: boolean): void {
   state = EMPTY_BOARD;
   inRound = false;
   ready = false;
+  resetCluster(false);
   matchStatus.textContent = "Join the lobby, then get ready. Your snake has a white outline.";
   score.textContent = "0";
   if (inGame) drawGame(canvas, state, playerId);

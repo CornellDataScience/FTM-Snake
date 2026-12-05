@@ -1,15 +1,14 @@
 //! Builds the browser's view of a round.
 use crate::{
+    game::Game,
     protocol::{GameState, SnakeState},
-    round::Round,
 };
 
 use super::Player;
 
-pub(super) fn snapshot(round: &Round, players: &[Player]) -> GameState {
-    let game = round.game();
+pub(super) fn snapshot(game: &Game, owners: &[String], players: &[Player]) -> GameState {
     let board = game.board();
-    let snakes = game.snakes().iter().zip(round.owners());
+    let snakes = game.snakes().iter().zip(owners);
     GameState {
         width: board.width,
         height: board.height,

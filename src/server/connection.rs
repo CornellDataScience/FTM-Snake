@@ -123,12 +123,19 @@ fn route(message: ClientMessage, player_id: &str) -> Route {
     match message {
         ClientMessage::Leave => Route::Leave,
         ClientMessage::Heartbeat => Route::Heartbeat,
-        // NONE applies directions directly; sequence receipts belong to the
-        // future replicated modes. Accept the field for wire compatibility.
-        ClientMessage::Direction { direction, .. } => Route::Game(Event::Direction {
+        // NONE ignores the sequence; PAXOS uses it to deduplicate retries
+        // and to address `input_applied` receipts.
+        ClientMessage::Direction {
+            direction,
+            sequence,
+        } => Route::Game(Event::Direction {
             player_id,
             direction,
+            sequence,
         }),
+        ClientMessage::DestroyNode { node_id } => {
+            Route::Game(Event::DestroyNode { player_id, node_id })
+        }
         ClientMessage::SetReady { ready } => Route::Game(Event::SetReady { player_id, ready }),
         // Already joined.
         ClientMessage::Join { .. } => Route::Ignore,
@@ -167,7 +174,7 @@ mod tests {
             let message = serde_json::from_str(json).unwrap();
             assert!(matches!(
                 route(message, "joined-player"),
-                Route::Game(Event::Direction { player_id, direction: Direction::Up })
+                Route::Game(Event::Direction { player_id, direction: Direction::Up, .. })
                     if player_id == "joined-player"
             ));
         }

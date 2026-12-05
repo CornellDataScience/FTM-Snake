@@ -35,10 +35,84 @@ export interface LobbyPlayer {
   disconnected: boolean;
 }
 
+export interface Ballot {
+  counter: number;
+  node_id: number;
+}
+
+/** Leader: active; recovering: won phase 1, re-proposing old slots; candidate: running phase 1. */
+export type NodeRole = "leader" | "recovering" | "candidate" | "follower" | "crashed";
+
+export type SlotStatus = "empty" | "accepted" | "decided" | "executed";
+
+export interface SlotState {
+  status: SlotStatus;
+  noop: boolean;
+  /** Ballot counter of the accepted p-value. */
+  ballot: number | null;
+}
+
+export interface Votes {
+  /** 1 counts P1b replies; 2 counts P2b replies for `slot`. */
+  phase: 1 | 2;
+  slot: number | null;
+  have: number;
+  need: number;
+}
+
+export interface NodeState {
+  id: number;
+  role: NodeRole;
+  /** The acceptor's adopted ballot. */
+  ballot: Ballot | null;
+  leader: number | null;
+  executed_through: number | null;
+  next_tick: number;
+  accepted: number;
+  votes: Votes | null;
+  log: SlotState[];
+  sent: number;
+  received: number;
+  error: string | null;
+}
+
+export type MessageKind =
+  | "P1a"
+  | "P1b"
+  | "P2a"
+  | "P2b"
+  | "Preempted"
+  | "Decision"
+  | "Heartbeat"
+  | "HeartbeatReply"
+  | "CatchUp"
+  | "CatchUpReply";
+
+export interface Traffic {
+  from: number;
+  to: number;
+  kind: MessageKind;
+}
+
+/** `--PAXOS` only: every simulated computer, sent ten times a second. */
+export interface ClusterState {
+  time_ms: number;
+  majority: number;
+  has_quorum: boolean;
+  /** The computer whose replica the board shows. */
+  view_node: number;
+  /** Slot number of every node's `log[0]`. */
+  log_start: number;
+  nodes: NodeState[];
+  /** Peer messages since the previous update. */
+  traffic: Traffic[];
+}
+
 export type ClientMessage =
   | { type: "join"; name: string }
   | { type: "direction"; direction: Direction; sequence?: number }
   | { type: "set_ready"; ready: boolean }
+  | { type: "destroy_node"; node_id: number }
   | { type: "leave" }
   | { type: "heartbeat" };
 
@@ -52,4 +126,7 @@ export type ServerMessage =
       winner_id: string | null;
       state: GameState;
     }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  | { type: "cluster"; cluster: ClusterState }
+  | { type: "role"; saboteur: boolean }
+  | { type: "notice"; message: string };

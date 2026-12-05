@@ -1,0 +1,187 @@
+//! What runs a started round. The lobby (players, readiness, broadcasts) is
+//! the same in every mode; only how directions reach the game differs.
+use std::time::Duration;
+
+use super::cluster_log::ClusterLog;
+use crate::{
+    config::GameConfig,
+    consensus::cluster::{self, Cluster},
+    game::Game,
+    player::Direction,
+    protocol::{ClusterState, ServerMessage},
+    round::Round,
+};
+
+/// How the lobby runs rounds, chosen once at startup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Directions change the game directly; one move per 100 ms.
+    Standalone,
+    /// Directions go to a simulated Multi-Paxos cluster of `nodes` computers;
+    /// `saboteurs` random players per round may destroy computers.
+    Paxos { nodes: usize, saboteurs: usize },
+}
+
+/// Simulated time after quorum loss before the round is abandoned.
+const QUORUM_GRACE_MS: u64 = 3_000;
+/// Cluster views go out every this many cluster steps (100 ms).
+const VIEW_EVERY_STEPS: u64 = 10;
+
+pub(super) enum Engine {
+    Standalone(Round),
+    Paxos {
+        cluster: Cluster,
+        steps: u64,
+        quorum_lost_at: Option<u64>,
+        log: ClusterLog,
+    },
+}
+
+/// The outcome of one engine clock period.
+#[derive(Default)]
+pub(super) struct Advance {
+    /// The visible game moved; publish a new snapshot.
+    pub moved: bool,
+    /// (player ID, message) pairs for one player only.
+    pub private: Vec<(String, ServerMessage)>,
+    pub cluster: Option<ClusterState>,
+    /// End the round now, without a winner, for this reason.
+    pub abort: Option<String>,
+}
+
+impl Engine {
+    pub fn start(
+        mode: Mode,
+        config: GameConfig,
+        owners: Vec<String>,
+        seed: u64,
+    ) -> Result<Self, String> {
+        Ok(match mode {
+            Mode::Standalone => Self::Standalone(Round::new(config, owners, seed)?),
+            Mode::Paxos { nodes, .. } => Self::Paxos {
+                cluster: Cluster::new(config, owners, seed, nodes)?,
+                steps: 0,
+                quorum_lost_at: None,
+                log: ClusterLog::default(),
+            },
+        })
+    }
+
+    /// How often the lobby calls `advance`.
+    pub fn period(mode: Mode) -> Duration {
+        match mode {
+            Mode::Standalone => Duration::from_millis(100),
+            Mode::Paxos { .. } => cluster::STEP,
+        }
+    }
+
+    pub fn game(&self) -> &Game {
+        match self {
+            Self::Standalone(round) => round.game(),
+            Self::Paxos { cluster, .. } => cluster.game(),
+        }
+    }
+
+    pub fn owners(&self) -> &[String] {
+        match self {
+            Self::Standalone(round) => round.owners(),
+            Self::Paxos { cluster, .. } => cluster.owners(),
+        }
+    }
+
+    pub fn winner(&self) -> Option<&str> {
+        match self {
+            Self::Standalone(round) => round.winner(),
+            Self::Paxos { cluster, .. } => cluster.winner(),
+        }
+    }
+
+    pub fn direction(&mut self, player_id: &str, direction: Direction, sequence: Option<u64>) {
+        match self {
+            // NONE ignores sequences and applies the turn directly.
+            Self::Standalone(round) => round.set_direction(player_id, direction),
+            Self::Paxos { cluster, .. } => cluster.input(player_id, direction, sequence),
+        }
+    }
+
+    pub fn destroy(&mut self, node_id: u64) -> Result<ClusterState, String> {
+        match self {
+            Self::Standalone(_) => Err("Only --PAXOS servers have computers to destroy".into()),
+            Self::Paxos { cluster, log, .. } => {
+                cluster.destroy(node_id)?;
+                let view = cluster.view();
+                log.observe(&view);
+                Ok(view)
+            }
+        }
+    }
+
+    pub fn cluster_view(&mut self) -> Option<ClusterState> {
+        match self {
+            Self::Standalone(_) => None,
+            Self::Paxos { cluster, log, .. } => {
+                let view = cluster.view();
+                log.observe(&view);
+                Some(view)
+            }
+        }
+    }
+
+    pub fn advance(&mut self) -> Advance {
+        match self {
+            Self::Standalone(round) => {
+                round.tick();
+                Advance {
+                    moved: true,
+                    ..Advance::default()
+                }
+            }
+            Self::Paxos {
+                cluster,
+                steps,
+                quorum_lost_at,
+                log,
+            } => {
+                let report = cluster.step();
+                *steps += 1;
+                let private = report
+                    .receipts
+                    .into_iter()
+                    .map(|receipt| {
+                        let message = ServerMessage::InputApplied {
+                            sequence: receipt.sequence,
+                            tick: receipt.tick,
+                            duplicate: receipt.duplicate,
+                        };
+                        (receipt.player_id, message)
+                    })
+                    .collect();
+                let now = cluster.now_ms();
+                let abort = if cluster.has_quorum() {
+                    *quorum_lost_at = None;
+                    None
+                } else {
+                    let since = *quorum_lost_at.get_or_insert(now);
+                    (now - since >= QUORUM_GRACE_MS).then(|| {
+                        format!(
+                            "Paxos lost its majority: only {} of {} computers are alive, \
+                             so no tick can be decided",
+                            cluster.alive_count(),
+                            cluster.node_count()
+                        )
+                    })
+                };
+                Advance {
+                    moved: report.moved,
+                    private,
+                    cluster: (*steps % VIEW_EVERY_STEPS == 0).then(|| {
+                        let view = cluster.view();
+                        log.observe(&view);
+                        view
+                    }),
+                    abort,
+                }
+            }
+        }
+    }
+}

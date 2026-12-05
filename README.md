@@ -36,8 +36,11 @@ cargo run --bin server -- --help
 
 - `--NONE`: original standalone server, **10 moves per second**; the default if omitted.
 - `--PB`: primary/backup placeholder. Prints an explanation and exits without listening.
-- `--PAXOS`: Multi-Paxos placeholder. Prints an explanation and exits without listening.
-- Choose only one mode. PB and Paxos algorithms are not implemented yet.
+- `--PAXOS`: every game tick is decided by Multi-Paxos across a cluster of simulated
+  computers (see [Paxos mode](#paxos-mode)).
+- `--nodes`: `--PAXOS` cluster size, 1 to 9, default **3**.
+- `--saboteurs`: `--PAXOS` players per round who may destroy computers, default **1**.
+- Choose only one mode. The PB algorithm is not implemented yet.
 - `--width`: board columns, default **25**.
 - `--height`: board rows, default **25**.
 - `--apples`: target apples on the board, default **3**; **0** disables apples.
@@ -101,7 +104,9 @@ snake has a white outline, and the status bar shows how many players remain.
 - `server/connection.rs`: WebSocket connections and heartbeat timeouts.
 - `lobby/mod.rs`: standalone player readiness, game clock, and broadcasts.
 - `lobby/snapshot.rs`: builds the browser's view of the running round.
-- `consensus/`: separate Multi-Paxos teaching interfaces and local test adapter.
+- `consensus/`: Multi-Paxos (`paxos.rs`, `phase1.rs`, `phase2.rs`, `heartbeat.rs`),
+  the replica and tick session, and `cluster.rs`, the simulated cluster behind `--PAXOS`.
+- `lobby/engine.rs`: runs a started round directly (NONE) or through the cluster (PAXOS).
 
 The game rules have no keyboard, window, or clock calls. In `--NONE`, directions
 call `Game::set_direction` directly and the round calls `Game::tick` every 100 ms.
@@ -240,22 +245,52 @@ resets on each heartbeat. Direction messages do not reset it. Browser timers
 may slow down in background tabs or when the device sleeps, so keep the game
 visible while playing.
 
-## Multi-Paxos teaching scaffold
+## Paxos mode
 
-The scaffold uses the CS5414 notes’ `P1a/P1b/P2a/P2b`, p-value, command, decision,
-and replica terminology. See [the interface guide](docs/consensus.md) for shared types, group ownership,
-normal tick flow, recovery handoff, deterministic replay assumptions and tests.
-**LocalProposer** remains a memory-only test adapter with **no distributed fault
-tolerance**. It is used by the consensus tests, not the playable server.
-The distributed protocol methods explicitly report unsupported/not-ready;
-students implement elections and quorum logic.
+```sh
+cargo run --bin server -- --PAXOS --nodes 5 --saboteurs 1
+```
 
-`--PAXOS` reserves the mode name but exits until a distributed runtime is added.
-The existing scaffold provides an ordered log, seeded game adapter, input
-batching, and decided-and-executed receipts. One unresolved fresh tick blocks the
-next proposal while inputs keep queuing. Recovery no-ops consume log slots
-without moving the game. `--PB` is also a reserved mode; no primary/backup
-implementation exists yet.
+The lobby works as in `--NONE`. When a round starts, the server builds a fresh
+cluster of `--nodes` simulated computers. Each has its own acceptor, replica and
+timers, and they share nothing: they talk only through a simulated network with
+5–25 ms latency per message. Browser inputs go to every live computer. The leader
+batches them into one proposed game tick every 100 ms, and the board shows the
+replica of the most advanced live computer. See [the consensus guide](docs/consensus.md).
+
+In Paxos mode the browser shows a **cluster panel** beside the board:
+
+- A ring of computers, each with its role (leader, recovering, candidate, follower,
+  destroyed), adopted ballot, executed slot, game tick and current quorum count
+  (`P1b 2/3` while campaigning, `P2b 2/3 · slot #41` while proposing).
+- Messages animated between computers, colored by kind (prepare, accept, decision,
+  preempted, heartbeat). **Pause messages** stops the animation, and with
+  reduced motion turned on the panel highlights the busy links without moving them.
+- Every computer's last 16 log slots: accepted, decided, executed, or no-op.
+- A feed of events, such as leader changes and destroyed computers.
+
+At the start of every round, `--saboteurs` random players become **saboteurs**:
+only they see a **Destroy** button over each computer. Destroying a computer
+crash-stops it, and it never comes back during that round. Destroy a follower
+and the game carries on. Destroy the leader and it pauses for a few hundred
+milliseconds while another computer times out, wins phase 1, re-proposes
+unfinished slots and takes over. No inputs are lost. If fewer than a majority
+of computers are left, nothing can be decided: the board freezes, and after 3
+seconds the round ends as a draw.
+
+The server terminal logs the cluster too. It prints a line when the computers
+start, one for every role change (election, failover, destroyed computer), and a
+status table every 2 seconds:
+
+```text
+[paxos   1.26s] computer 1: leader -> DESTROYED (ballot 1.1)
+[paxos   1.80s] computer 2: follower -> leader (ballot 2.2)
+[paxos   2.00s] computer  role        ballot  executed  tick  sent  received
+                 1         DESTROYED   1.1     11        12    200   177
+                 2         leader      2.2     13        14    82    79
+```
+
+`--PB` is still a reserved mode; no primary/backup implementation exists yet.
 
 For an isolated local test, set `SNAKE_BIND_ADDRESS=127.0.0.1:18080` before the
 server command. The default remains `0.0.0.0:8080`; the normal Vite proxy expects

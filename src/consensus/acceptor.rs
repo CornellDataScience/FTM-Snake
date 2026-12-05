@@ -58,4 +58,12 @@ impl AcceptorState {
     pub fn accepted(&self, slot: Slot) -> Option<&PValue> {
         self.accepted.get(&slot)
     }
+
+    pub fn accepted_count(&self) -> usize {
+        self.accepted.len()
+    }
+
+    pub fn highest_accepted_slot(&self) -> Option<Slot> {
+        self.accepted.keys().next_back().copied()
+    }
 }

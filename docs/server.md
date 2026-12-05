@@ -6,17 +6,19 @@
 # Play the original standalone game (also the default with no mode flag).
 cargo run --bin server -- --NONE --width 60 --height 40 --apples 20
 
-# Reserved modes: each prints an explanation and exits with a failure status.
+# Multi-Paxos across simulated computers, visualized in the browser.
+cargo run --bin server -- --PAXOS --nodes 5 --saboteurs 1
+
+# Reserved: prints an explanation and exits with a failure status.
 cargo run --bin server -- --PB
-cargo run --bin server -- --PAXOS
 
 cargo run --bin server -- --help
 ```
 
 Pass at most one mode flag. `--NONE` has no consensus log, replication or voting.
 `--PB` means primary/backup; that protocol has not been implemented.
-`--PAXOS` has separate teaching interfaces, but no distributed runtime yet.
-Neither placeholder falls back to a playable standalone server.
+`--PAXOS` runs the same lobby, but each round is driven by `consensus::cluster`.
+The placeholder does not fall back to a playable standalone server.
 
 The listener defaults to `0.0.0.0:8080`. To run an isolated second server:
 
@@ -76,9 +78,26 @@ The browser protocol includes reserved message types for future features;
   the match in `server::run`. Keep peer membership, transport and replication
   state in that runtime. Reuse the game rules and browser protocol; define how
   roster, readiness and match creation are replicated before starting replicas.
-- For Paxos, build on `src/consensus/` and [its interface guide](consensus.md).
-  `LocalProposer` is only a local test adapter. Wiring it to `--PAXOS` would not
-  implement Paxos. Primary/backup will need its own protocol and runtime.
+- `lobby/engine.rs` chooses how a round runs. `Engine::Standalone` moves the game
+  every 100 ms; `Engine::Paxos` steps the simulated cluster every 10 ms and
+  publishes a snapshot whenever a new tick executes. Add another variant for a
+  new replicated mode. Primary/backup will need its own protocol and runtime.
 
-`cargo test --all-targets` covers mode parsing, unavailable modes, game rules,
-lobby lifecycle, standalone timing and the separate consensus contracts.
+## Paxos messages
+
+On top of the standalone messages, `--PAXOS` sends:
+
+- `cluster` (ten times a second, and right after a computer is destroyed): each
+  computer's role, ballot, progress, votes and log window, plus the peer messages
+  sent since the previous update.
+- `role` at the start of each round: `{ saboteur: true }` for players who may
+  destroy computers.
+- `notice`: activity-feed text, such as who destroyed what or why a request was refused.
+- `input_applied` receipts once a direction's tick has been decided and executed.
+
+Browsers send `destroy_node { node_id }`; the lobby accepts it only from this
+round's saboteurs.
+
+`cargo test --all-targets` covers mode parsing, the unavailable PB mode, game rules,
+lobby lifecycle, standalone timing, Paxos rounds and saboteurs, and the consensus
+protocol, including leader failover and randomized crash tests.

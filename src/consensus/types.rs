@@ -126,9 +126,12 @@ pub enum PaxosMessage {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Each timer kind has at most one pending instance per server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TimerEvent {
+    /// Leader: send the next round of heartbeats.
     Heartbeat,
+    /// Follower: suspect the leader if no heartbeat arrived since the last check.
     HeartbeatCheck,
     P1aRetry,
     P2aRetry,
@@ -175,6 +178,9 @@ pub enum Effect {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProtocolError {
-    Unsupported(&'static str),
+    /// The call does not fit the server's current leadership state.
+    WrongState(&'static str),
     RecoveryNotExecuted,
+    /// Two different commands were decided for one slot: a safety violation.
+    ConflictingDecision(Slot),
 }

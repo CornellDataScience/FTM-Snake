@@ -20,6 +20,7 @@
     </main>
 
     <main id="game-view" class="view" hidden>
+      <div class="layout">
       <div class="game">
         <header class="bar">
           <span class="stat"><span class="apple-icon"></span><span id="score">0</span></span>
@@ -40,6 +41,38 @@
             </div>
           </div>
         </div>
+      </div>
+      <aside id="cluster-panel" class="cluster" aria-labelledby="cluster-title" hidden>
+        <header class="cluster-head">
+          <h2 id="cluster-title">Paxos cluster</h2>
+          <button id="motion-toggle" type="button" class="small-button">Pause messages</button>
+        </header>
+        <p id="cluster-summary" class="cluster-summary"></p>
+        <p id="saboteur-banner" class="saboteur" hidden>
+          You are a saboteur. Destroy computers and see whether Paxos keeps the game running.
+        </p>
+        <div id="cluster-ring" class="ring">
+          <canvas id="cluster-canvas" aria-hidden="true"></canvas>
+        </div>
+        <ul class="legend" aria-label="Message colors">
+          <li style="--c: #b388ff">Prepare (P1a/P1b)</li>
+          <li style="--c: #4fc3f7">Accept (P2a/P2b)</li>
+          <li style="--c: #9ccc65">Decision</li>
+          <li style="--c: #ff5252">Preempted</li>
+          <li style="--c: #ffffff">Heartbeat</li>
+        </ul>
+        <section class="slot-log" aria-labelledby="cluster-log-head">
+          <p id="cluster-log-head" class="log-head"></p>
+          <div id="cluster-log" class="log-grid"></div>
+          <ul class="legend" aria-label="Slot states">
+            <li class="slot-key"><span class="slot accepted"></span>Accepted</li>
+            <li class="slot-key"><span class="slot decided"></span>Decided</li>
+            <li class="slot-key"><span class="slot executed"></span>Executed</li>
+            <li class="slot-key"><span class="slot executed noop"></span>No-op</li>
+          </ul>
+        </section>
+        <ul id="cluster-feed" class="feed" aria-live="polite" aria-label="Cluster events"></ul>
+      </aside>
       </div>
     </main>
 

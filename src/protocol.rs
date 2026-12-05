@@ -1,7 +1,7 @@
 //! Messages exchanged with the web client; must match web/src/protocol.ts.
 use serde::{Deserialize, Serialize};
 
-use crate::{Point, player::Direction};
+use crate::{Point, consensus::types::Ballot, player::Direction};
 
 /// Browser → server.
 #[derive(Debug, Deserialize)]
@@ -19,6 +19,10 @@ pub enum ClientMessage {
     SetReady {
         ready: bool,
     }, // "set_ready"
+    /// `--PAXOS` saboteurs only: crash-stop one simulated computer.
+    DestroyNode {
+        node_id: u64,
+    }, // "destroy_node"
     Leave,     // "leave"
     Heartbeat, // "heartbeat"
 }
@@ -51,6 +55,18 @@ pub enum ServerMessage {
     Error {
         message: String,
     }, // "error"
+    /// `--PAXOS` only: every computer's state and recent peer traffic.
+    Cluster {
+        cluster: ClusterState,
+    }, // "cluster"
+    /// `--PAXOS` only, sent at round start: may this player destroy computers?
+    Role {
+        saboteur: bool,
+    }, // "role"
+    /// Informational event for the activity feed; does not interrupt play.
+    Notice {
+        message: String,
+    }, // "notice"
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -80,4 +96,86 @@ pub struct LobbyPlayer {
     pub ready: bool,
     /// Network disconnect; player stays in the list when true.
     pub disconnected: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ClusterState {
+    /// Simulated milliseconds since the round started.
+    pub time_ms: u64,
+    pub majority: usize,
+    /// Enough computers are alive to make progress.
+    pub has_quorum: bool,
+    /// The computer whose replica the board shows.
+    pub view_node: u64,
+    /// Slot number of every node's `log[0]`.
+    pub log_start: u64,
+    pub nodes: Vec<NodeState>,
+    /// Peer messages sent since the previous update, one per (from, to, kind).
+    pub traffic: Vec<Traffic>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeRole {
+    Leader,
+    /// Won phase 1; re-proposing earlier slots before accepting new ticks.
+    Recovering,
+    /// Running phase 1 (sent P1a, collecting P1b).
+    Candidate,
+    Follower,
+    Crashed,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct NodeState {
+    pub id: u64,
+    pub role: NodeRole,
+    /// The acceptor's adopted ballot.
+    pub ballot: Option<Ballot>,
+    /// The node this one believes is leading.
+    pub leader: Option<u64>,
+    pub executed_through: Option<u64>,
+    pub next_tick: u64,
+    /// Accepted p-values held by this acceptor.
+    pub accepted: usize,
+    /// Quorum progress of the current scout or commander.
+    pub votes: Option<Votes>,
+    pub log: Vec<SlotState>,
+    /// Peer messages sent and received (self-messages excluded from `sent`).
+    pub sent: u64,
+    pub received: u64,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Votes {
+    /// 1 counts P1b replies, 2 counts P2b replies for `slot`.
+    pub phase: u8,
+    pub slot: Option<u64>,
+    pub have: usize,
+    pub need: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlotStatus {
+    Empty,
+    Accepted,
+    Decided,
+    Executed,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SlotState {
+    pub status: SlotStatus,
+    pub noop: bool,
+    /// Ballot counter of the accepted p-value, if any.
+    pub ballot: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Traffic {
+    pub from: u64,
+    pub to: u64,
+    pub kind: &'static str,
 }

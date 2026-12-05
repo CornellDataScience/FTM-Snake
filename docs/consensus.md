@@ -1,10 +1,11 @@
-# Multi-Paxos interface scaffold
+# Multi-Paxos
 
-The interface follows the terminology in **CS5414 Section 4: Lab 3 Intro 2 -
-Multi Paxos** and **Week 6: Consensus and Reliable Broadcast**. It remains a
-teaching scaffold: elections, quorum collection, peer transport, catch-up and
-log garbage collection are not implemented. `--PAXOS` still exits with an
-explanation. The playable `--NONE` server uses its own direct 10 Hz game loop.
+The implementation follows the terminology in **CS5414 Section 4: Lab 3 Intro 2 -
+Multi Paxos** and **Week 6: Consensus and Reliable Broadcast**. Elections, P1b and
+P2b quorums, recovery, heartbeats and catch-up are implemented; log garbage
+collection and crash *recovery* (restarting a node) are not. `--PAXOS` runs the
+protocol across simulated computers in one process (`cluster.rs`, below). The
+playable `--NONE` server uses its own direct 10 Hz game loop.
 
 ## Read it alongside the notes
 
@@ -53,7 +54,7 @@ The game execution helper remains separate so it can be tested without a network
 A future host owns a `TickSession<PaxosServer>` and handles events serially.
 
 - `types.rs`: ballots, slots, commands, p-values, decisions, peer messages and effects.
-- `acceptor.rs`: the implemented in-memory ballot/accepted-p-value checks.
+- `acceptor.rs`: the in-memory ballot/accepted-p-value checks.
 - `paxos.rs`: shared protocol state and message/timer dispatch.
 - **Group 1 - `phase1.rs`**: `on_p1a`, `on_p1b`, `on_preempted`,
   `on_phase1_timer`, and `on_recovery_executed`. Own election, complete P1b
@@ -61,6 +62,8 @@ A future host owns a `TickSession<PaxosServer>` and handles events serially.
 - **Group 2 - `phase2.rs`**: `on_p2a`, `on_p2b`, `on_phase2_timer`,
   `begin_recovery`, `activate`, and the `Proposer` implementation. Own matching
   P2b majorities, decisions and re-proposals under the new ballot.
+- `heartbeat.rs`: leader heartbeats, follower progress and catch-up.
+- `cluster.rs`: the `--PAXOS` host, with simulated computers, network and timers.
 - `proposer.rs`: the game-facing `Proposer` trait and `LocalProposer` test double.
 - `replica.rs`: ordered, deterministic decision execution and duplicate requests.
 - `batcher.rs` / `session.rs`: input batching, one outstanding tick, and recovery
@@ -88,9 +91,10 @@ it without changing its state. A higher P2a needs a successful P1a first. A
 conflicting command at the same ballot and slot is also rejected. Repeating the
 same p-value is safe. Send P2b only after successful acceptance.
 
-These local checks already work. The server's network handlers intentionally
-return `Unsupported`; they do not yet call the helpers, send replies or count
-votes. Group 1 and Group 2 must implement that wiring on `self.acceptor`.
+The network handlers wrap these checks: `on_p1a` replies P1b (only p-values from
+the scout's `from_slot`) or `Preempted`; `on_p2a` replies P2b, `Preempted` for a
+lower ballot, or nothing for a higher ballot that skipped phase 1.
+`PaxosServer::on_message` drops messages from non-members before dispatching.
 
 A commander may announce a decision only after a **majority of distinct configured
 acceptors** return P2b for its exact ballot, slot and command. A duplicate response
@@ -161,18 +165,50 @@ role names do not imply that we have implemented their complete algorithms.
 
 ## Heartbeats, catch-up and garbage collection
 
-`Heartbeat` and `HeartbeatReply` carry a ballot and `executed_through`; `CatchUp`
-and `CatchUpReply` reserve the decision transfer interface. These handlers are
-placeholders. Section 4 page 37 describes discarding slots only after **everyone**
+`heartbeat.rs` implements these. A leader (Recovering or Active) sends `Heartbeat`
+every 50 ms. A follower that hears nothing from a leader (heartbeat, P2a or a
+newer P1a) between two `HeartbeatCheck`s campaigns with a ballot above every one
+it has seen. The check period is 250 ms plus 100 ms per position in `members`,
+so followers rarely campaign at the same time. The first member campaigns as
+soon as a match starts. A stale leader that sends a heartbeat gets `Preempted`.
+Replies carry each follower's `executed_through` (`peer_progress`). A follower
+still behind the leader after two heartbeats with no progress sends `CatchUp`,
+and any replica answers with up to 256 learned decisions.
+
+A scout's P1a carries `from_slot` = its replica's executed prefix + 1. The scout
+has executed every earlier slot, so those slots are decided and need no recovery;
+this keeps P1b and recovery small in a long game. Section 4 page 37 describes discarding slots only after **everyone**
 has executed them, not merely a majority. No log entries are discarded here.
 Before implementing GC, define how complete histories, catch-up, replica state
 and request deduplication interact with that boundary.
 
 These peer heartbeats are independent of the browser's 25 ms heartbeat and
 1 second disconnect timeout. Suspecting a peer must not directly kill a snake.
-`TickSession` owns no clock. A future host can call `on_deadline` periodically
-(the earlier design targets 30 Hz), skip missed opportunities, and remain
-responsive while waiting for consensus. The current NONE game stays at 10 Hz.
+`TickSession` owns no clock; the cluster host calls `on_deadline` on the Active
+leader every 100 ms of simulated time.
+
+## The simulated cluster (`cluster.rs`)
+
+`Cluster` is the host described above, once per node. Each node owns a
+`TickSession<PaxosServer>` with its own `Replica`, a timer list and message
+counters. The host executes effects: `Send` goes onto a simulated network with
+5–25 ms random latency (a node's messages to itself are delivered immediately),
+`Schedule` adds a timer, and `Decision` goes to `TickSession::on_decision`.
+`Phase1Complete` calls `session.begin_recovery()`, `begin_recovery(&plan)` and
+`repropose` for each planned slot. After each execution the host reports
+progress to `on_recovery_executed`. `LeaderReady` runs
+`reconcile_after_recovery` and then `activate`.
+
+Simulated time advances 10 ms per `step()`, so a seed fully determines a run and
+the tests need no Tokio. Browser inputs go to every live node's session, so a new
+leader still has the inputs that the old one had not proposed. `destroy` is
+crash-stop: the node stops handling messages and timers, messages addressed to it
+are dropped, and messages it already sent still arrive. The board and
+`input_applied` receipts come from the first replica to execute each slot.
+`view()` builds the browser's `cluster` message.
+
+Fresh ticks advance one at a time, as before. The leader proposes a slot, and
+the next proposal waits until that slot has been decided and executed.
 
 ## Determinism and failure assumptions
 
@@ -182,7 +218,7 @@ board config, roster, seed and match/log identity. Match setup and readiness
 are not replicated by this scaffold. Pin identical builds and Cargo.lock;
 StdRng is not a portable, version-independent wire RNG.
 
-This is a crash-stop, in-memory scaffold. Restart loses the adopted ballot,
+This is a crash-stop, in-memory implementation. Restart loses the adopted ballot,
 accepted p-values, decisions and receipts. Do not rejoin an old log with lost
 state under the same identity. Crash/restart support needs durable acceptor
 updates before P1b/P2b, persistent ballot counters and an authoritative recovery
@@ -191,11 +227,14 @@ path. Logs, input queues and deduplication records remain unbounded.
 ## Run and check
 
 ```sh
-cargo run --bin server -- --NONE --width 60 --height 40 --apples 20
+cargo run --bin server -- --PAXOS --nodes 5 --width 60 --height 40 --apples 20
 cargo test --all-targets
 cargo clippy --all-targets -- -D warnings
 cargo fmt -- --check
 ```
 
-To expose a completed protocol, connect its runtime through `ServerMode::Paxos`
-in `src/server/mod.rs`. See [the server guide](server.md).
+`tests.rs` covers the acceptor contracts, handler-level quorums and preemption,
+and cluster runs: normal replication at 10 ticks/s, receipts, leader failover
+without losing inputs, two successive leader crashes in five nodes, quorum loss,
+and 40 seeded runs with random minority crashes that check every pair of replicas
+agrees on every executed slot. See [the server guide](server.md).

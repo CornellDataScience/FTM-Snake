@@ -1,13 +1,14 @@
-//! The standalone (--NONE) game task: owns every connected player and the running game, and is
+//! The game task: owns every connected player and the running round, and is
 //! the only code that changes shared state. Connections talk to it by sending
-//! `Event`s.
+//! `Event`s. `Mode` chooses whether a round runs directly (--NONE) or through
+//! a simulated Paxos cluster (--PAXOS); the lobby itself is the same.
 
-use std::time::Duration;
+use std::collections::HashSet;
 
-use rand::{RngCore, SeedableRng, rngs::StdRng};
+use rand::{RngCore, SeedableRng, rngs::StdRng, seq::SliceRandom};
 use tokio::{
     sync::{mpsc, oneshot},
-    time::{MissedTickBehavior, interval},
+    time::{Instant, MissedTickBehavior, interval_at},
 };
 
 use crate::{
@@ -15,15 +16,16 @@ use crate::{
     game::Status,
     player::Direction,
     protocol::{LobbyPlayer, ServerMessage},
-    round::Round,
 };
 
+mod cluster_log;
+mod engine;
 mod snapshot;
+use engine::Engine;
+pub use engine::Mode;
 use snapshot::snapshot;
 
 const MAX_NAME_LENGTH: usize = 20;
-/// Original game speed: one cell every 100 ms, independent of heartbeats.
-const TICK: Duration = Duration::from_millis(100);
 
 /// Messages waiting to be written to one client's socket.
 pub type Outbox = mpsc::Sender<ServerMessage>;
@@ -39,6 +41,12 @@ pub enum Event {
     Direction {
         player_id: String,
         direction: Direction,
+        /// The browser's request number; used for --PAXOS receipts.
+        sequence: Option<u64>,
+    },
+    DestroyNode {
+        player_id: String,
+        node_id: u64,
     },
     SetReady {
         player_id: String,
@@ -82,15 +90,9 @@ impl Player {
 }
 
 /// Runs until every connection's sender is dropped.
-pub async fn run(mut events: mpsc::Receiver<Event>, config: GameConfig) {
-    let mut lobby = Lobby {
-        players: Vec::new(),
-        next_id: 1,
-        round: None,
-        rng: StdRng::from_entropy(),
-        config,
-    };
-    let mut ticker = tick_clock();
+pub async fn run(mut events: mpsc::Receiver<Event>, config: GameConfig, mode: Mode) {
+    let mut lobby = Lobby::new(config, mode, StdRng::from_entropy());
+    let mut ticker = tick_clock(mode);
 
     loop {
         tokio::select! {
@@ -107,8 +109,10 @@ pub async fn run(mut events: mpsc::Receiver<Event>, config: GameConfig) {
     }
 }
 
-fn tick_clock() -> tokio::time::Interval {
-    let mut ticker = interval(TICK);
+/// The first tick comes one period after a round starts, after its initial board.
+fn tick_clock(mode: Mode) -> tokio::time::Interval {
+    let period = Engine::period(mode);
+    let mut ticker = interval_at(Instant::now() + period, period);
     // Skip missed deadlines instead of racing through a backlog of moves.
     ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
     ticker
@@ -116,14 +120,29 @@ fn tick_clock() -> tokio::time::Interval {
 
 struct Lobby {
     config: GameConfig,
+    mode: Mode,
     players: Vec<Player>,
     next_id: u64,
     /// `None` while players wait in the lobby.
-    round: Option<Round>,
+    round: Option<Engine>,
+    /// Players allowed to destroy computers this round (--PAXOS only).
+    saboteurs: HashSet<String>,
     rng: StdRng,
 }
 
 impl Lobby {
+    fn new(config: GameConfig, mode: Mode, rng: StdRng) -> Self {
+        Self {
+            config,
+            mode,
+            players: Vec::new(),
+            next_id: 1,
+            round: None,
+            saboteurs: HashSet::new(),
+            rng,
+        }
+    }
+
     fn handle(&mut self, event: Event) {
         match event {
             Event::Join {
@@ -156,11 +175,13 @@ impl Lobby {
             Event::Direction {
                 player_id,
                 direction,
+                sequence,
             } => {
                 if let Some(round) = &mut self.round {
-                    round.set_direction(&player_id, direction);
+                    round.direction(&player_id, direction, sequence);
                 }
             }
+            Event::DestroyNode { player_id, node_id } => self.destroy(&player_id, node_id),
             Event::SetReady { player_id, ready } => {
                 if self.round.is_some() {
                     return;
@@ -186,23 +207,75 @@ impl Lobby {
         }
     }
 
-    /// Move every snake once, then publish the authoritative state.
+    /// Advance the round's engine once. In --NONE that moves every snake; in
+    /// --PAXOS it advances the cluster, which moves snakes when a tick executes.
     fn tick(&mut self) {
         let Some(round) = &mut self.round else { return };
-        let status = round.tick();
-        let state = snapshot(round, &self.players);
-        if status == Status::Running {
+        let advance = round.advance();
+        for (player_id, message) in advance.private {
+            if let Some(player) = self.players.iter().find(|p| p.id == player_id) {
+                player.notify(message);
+            }
+        }
+        if let Some(cluster) = advance.cluster {
+            self.broadcast(ServerMessage::Cluster { cluster });
+        }
+        let round = self.round.as_ref().expect("checked above");
+        let state = snapshot(round.game(), round.owners(), &self.players);
+        if let Some(message) = advance.abort {
+            self.broadcast(ServerMessage::Notice { message });
+            self.finish_round(None, state);
+            return;
+        }
+        if !advance.moved {
+            return;
+        }
+        if round.game().status() == Status::Running {
             self.broadcast(ServerMessage::State { state });
             return;
         }
         let winner_id = round.winner().map(str::to_string);
+        self.finish_round(winner_id, state);
+    }
+
+    fn finish_round(&mut self, winner_id: Option<String>, state: crate::protocol::GameState) {
+        if let Some(cluster) = self.round.as_mut().and_then(Engine::cluster_view) {
+            self.broadcast(ServerMessage::Cluster { cluster });
+        }
         self.broadcast(ServerMessage::GameOver { winner_id, state });
         self.round = None;
+        self.saboteurs.clear();
         self.players.retain(|p| !p.disconnected);
         for player in &mut self.players {
             player.ready = false;
         }
         self.broadcast_lobby();
+    }
+
+    /// A saboteur crash-stops one simulated computer.
+    fn destroy(&mut self, player_id: &str, node_id: u64) {
+        let Some(player) = self.players.iter().find(|p| p.id == player_id) else {
+            return;
+        };
+        let refuse = |message: &str| {
+            player.notify(ServerMessage::Notice {
+                message: message.into(),
+            })
+        };
+        let Some(round) = &mut self.round else {
+            return refuse("Computers can only be destroyed during a round");
+        };
+        if !self.saboteurs.contains(player_id) {
+            return refuse("Only this round's saboteurs can destroy computers");
+        }
+        match round.destroy(node_id) {
+            Ok(cluster) => {
+                let message = format!("{} destroyed computer {node_id}", player.name);
+                self.broadcast(ServerMessage::Notice { message });
+                self.broadcast(ServerMessage::Cluster { cluster });
+            }
+            Err(message) => refuse(&message),
+        }
     }
 
     /// Starts once at least two players have joined and everyone is ready.
@@ -212,7 +285,7 @@ impl Lobby {
         }
         let owners = self.players.iter().map(|p| p.id.clone()).collect();
         let seed = self.rng.next_u64();
-        let round = match Round::new(self.config, owners, seed) {
+        let round = match Engine::start(self.mode, self.config, owners, seed) {
             Ok(round) => round,
             Err(message) => {
                 self.broadcast(ServerMessage::Error { message });
@@ -221,8 +294,24 @@ impl Lobby {
         };
         let round = self.round.insert(round);
         // Show the starting board before the first move.
-        let state = snapshot(round, &self.players);
+        let state = snapshot(round.game(), round.owners(), &self.players);
+        let cluster = round.cluster_view();
         self.broadcast(ServerMessage::State { state });
+        if let Mode::Paxos { saboteurs, .. } = self.mode {
+            self.saboteurs = self
+                .players
+                .choose_multiple(&mut self.rng, saboteurs)
+                .map(|p| p.id.clone())
+                .collect();
+            for player in &self.players {
+                player.notify(ServerMessage::Role {
+                    saboteur: self.saboteurs.contains(&player.id),
+                });
+            }
+        }
+        if let Some(cluster) = cluster {
+            self.broadcast(ServerMessage::Cluster { cluster });
+        }
     }
 
     fn player_mut(&mut self, player_id: &str) -> Option<&mut Player> {

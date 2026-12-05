@@ -9,26 +9,25 @@ pub use options::{ServerMode, ServerOptions};
 use axum::{Router, routing::any};
 use tokio::{net::TcpListener, sync::mpsc};
 
-use crate::{config::GameConfig, lobby};
+use crate::{
+    config::GameConfig,
+    lobby::{self, Mode},
+};
 
 const EVENT_CAPACITY: usize = 256;
 
 /// Refuse unfinished modes before binding a port or accepting any players.
 pub async fn run(options: ServerOptions, address: &str) -> Result<(), String> {
-    match options.mode {
-        ServerMode::None => run_standalone(options.game, address).await,
-        ServerMode::PrimaryBackup => Err(
-            "--PB: primary/backup is a placeholder and is not implemented yet. Use --NONE to play."
+    let Some(mode) = options.lobby_mode() else {
+        return Err(
+            "--PB: primary/backup is a placeholder and is not implemented yet. Use --NONE or --PAXOS to play."
                 .into(),
-        ),
-        ServerMode::Paxos => Err(
-            "--PAXOS: only the consensus interfaces/test adapter exist; the distributed server is not implemented yet. Use --NONE to play."
-                .into(),
-        ),
-    }
+        );
+    };
+    run_lobby(mode, options.game, address).await
 }
 
-async fn run_standalone(config: GameConfig, address: &str) -> Result<(), String> {
+async fn run_lobby(mode: Mode, config: GameConfig, address: &str) -> Result<(), String> {
     config.validate()?;
     let listener = TcpListener::bind(address)
         .await
@@ -37,9 +36,15 @@ async fn run_standalone(config: GameConfig, address: &str) -> Result<(), String>
     let app = Router::new()
         .route("/", any(connection::upgrade))
         .with_state(events);
-    let game_task = tokio::spawn(lobby::run(receiver, config));
+    let game_task = tokio::spawn(lobby::run(receiver, config, mode));
 
-    println!("Mode: NONE (standalone, 10 moves/second)");
+    match mode {
+        Mode::Standalone => println!("Mode: NONE (standalone, 10 moves/second)"),
+        Mode::Paxos { nodes, saboteurs } => println!(
+            "Mode: PAXOS ({nodes} simulated computers, majority {}, {saboteurs} saboteur(s) per round, 10 ticks/second)",
+            nodes / 2 + 1
+        ),
+    }
     println!(
         "Board: {} x {}, apples: {}, player capacity: {}",
         config.board.width,
@@ -59,15 +64,24 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn placeholders_fail_before_attempting_to_bind() {
-        for mode in [ServerMode::PrimaryBackup, ServerMode::Paxos] {
-            let options = ServerOptions {
-                mode,
-                ..ServerOptions::default()
-            };
-            let error = run(options, "invalid address").await.unwrap_err();
-            assert!(error.contains("not implemented yet"), "{error}");
-            assert!(error.contains("--NONE"), "{error}");
-        }
+    async fn primary_backup_fails_before_attempting_to_bind() {
+        let options = ServerOptions {
+            mode: ServerMode::PrimaryBackup,
+            ..ServerOptions::default()
+        };
+        let error = run(options, "invalid address").await.unwrap_err();
+        assert!(error.contains("not implemented yet"), "{error}");
+        assert!(error.contains("--NONE"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn paxos_is_a_playable_mode() {
+        let options = ServerOptions {
+            mode: ServerMode::Paxos,
+            ..ServerOptions::default()
+        };
+        // It gets as far as binding, unlike the placeholder.
+        let error = run(options, "invalid address").await.unwrap_err();
+        assert!(error.contains("Cannot bind"), "{error}");
     }
 }

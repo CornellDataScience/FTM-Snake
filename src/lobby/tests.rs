@@ -1,20 +1,22 @@
+use std::time::Duration;
+
 use super::*;
 use crate::Board;
 
-fn lobby() -> Lobby {
-    Lobby {
-        config: GameConfig {
-            board: Board {
-                width: 30,
-                height: 20,
-            },
-            apple_count: 8,
+const TICK: Duration = Duration::from_millis(100);
+
+fn config() -> GameConfig {
+    GameConfig {
+        board: Board {
+            width: 30,
+            height: 20,
         },
-        players: Vec::new(),
-        next_id: 1,
-        round: None,
-        rng: StdRng::seed_from_u64(5),
+        apple_count: 8,
     }
+}
+
+fn lobby() -> Lobby {
+    Lobby::new(config(), Mode::Standalone, StdRng::seed_from_u64(5))
 }
 
 fn join(lobby: &mut Lobby, name: &str) -> (String, mpsc::Receiver<ServerMessage>) {
@@ -122,7 +124,7 @@ fn round_end_clears_readiness_and_removes_disconnected_players() {
 }
 #[tokio::test(start_paused = true)]
 async fn clock_moves_ten_times_per_second_and_skips_backlog() {
-    let mut ticker = tick_clock();
+    let mut ticker = tick_clock(Mode::Standalone);
     ticker.reset();
     let start = tokio::time::Instant::now();
     ticker.tick().await;
@@ -155,6 +157,7 @@ fn direction_changes_the_next_move_without_a_consensus_batch() {
     lobby.handle(Event::Direction {
         player_id: a,
         direction: Direction::Down,
+        sequence: None,
     });
     let snake = &lobby.round.as_ref().unwrap().game().snakes()[0];
     assert_eq!(snake.head(), head);
@@ -171,4 +174,111 @@ fn direction_changes_the_next_move_without_a_consensus_batch() {
         ServerMessage::State { .. }
     ));
     assert!(a_messages.try_recv().is_err());
+}
+
+fn paxos_lobby() -> Lobby {
+    let mode = Mode::Paxos {
+        nodes: 3,
+        saboteurs: 1,
+    };
+    Lobby::new(config(), mode, StdRng::seed_from_u64(9))
+}
+
+fn drain(receiver: &mut mpsc::Receiver<ServerMessage>) -> Vec<ServerMessage> {
+    std::iter::from_fn(|| receiver.try_recv().ok()).collect()
+}
+
+#[test]
+fn paxos_round_picks_one_saboteur_and_only_they_can_destroy() {
+    let mut lobby = paxos_lobby();
+    let (a, mut a_messages) = join(&mut lobby, "A");
+    let (b, mut b_messages) = join(&mut lobby, "B");
+    ready(&mut lobby, &a);
+    ready(&mut lobby, &b);
+    assert!(lobby.round.is_some());
+    let role = |messages: &[ServerMessage]| {
+        messages.iter().find_map(|m| match m {
+            ServerMessage::Role { saboteur } => Some(*saboteur),
+            _ => None,
+        })
+    };
+    let a_role = role(&drain(&mut a_messages)).unwrap();
+    let b_role = role(&drain(&mut b_messages)).unwrap();
+    assert_ne!(a_role, b_role, "exactly one of two players is the saboteur");
+    let (saboteur, bystander, mut saboteur_messages) = if a_role {
+        (a, b, a_messages)
+    } else {
+        (b, a, b_messages)
+    };
+
+    lobby.handle(Event::DestroyNode {
+        player_id: bystander,
+        node_id: 2,
+    });
+    lobby.handle(Event::DestroyNode {
+        player_id: saboteur.clone(),
+        node_id: 2,
+    });
+    let messages = drain(&mut saboteur_messages);
+    assert!(messages.iter().any(|m| matches!(m, ServerMessage::Notice { message } if message.contains("destroyed computer 2"))));
+    let cluster = messages
+        .iter()
+        .rev()
+        .find_map(|m| match m {
+            ServerMessage::Cluster { cluster } => Some(cluster),
+            _ => None,
+        })
+        .unwrap();
+    let crashed: Vec<_> = cluster
+        .nodes
+        .iter()
+        .filter(|n| n.role == crate::protocol::NodeRole::Crashed)
+        .map(|n| n.id)
+        .collect();
+    assert_eq!(crashed, [2], "the bystander's request was refused");
+}
+
+#[test]
+fn paxos_round_moves_snakes_and_ends_when_the_majority_is_lost() {
+    let mut lobby = paxos_lobby();
+    let (a, mut a_messages) = join(&mut lobby, "A");
+    let (b, _b) = join(&mut lobby, "B");
+    ready(&mut lobby, &a);
+    ready(&mut lobby, &b);
+    let start = lobby.round.as_ref().unwrap().game().snakes()[0].head();
+    for _ in 0..50 {
+        lobby.tick();
+    }
+    assert_ne!(
+        lobby.round.as_ref().unwrap().game().snakes()[0].head(),
+        start
+    );
+    drain(&mut a_messages);
+    let saboteur = lobby.saboteurs.iter().next().unwrap().clone();
+    for node_id in [1, 2] {
+        lobby.handle(Event::DestroyNode {
+            player_id: saboteur.clone(),
+            node_id,
+        });
+    }
+    for _ in 0..400 {
+        lobby.tick();
+        if lobby.round.is_none() {
+            break;
+        }
+    }
+    assert!(lobby.round.is_none(), "a frozen cluster ends the round");
+    let messages = drain(&mut a_messages);
+    assert!(
+        messages.iter().any(
+            |m| matches!(m, ServerMessage::Notice { message } if message.contains("majority"))
+        )
+    );
+    assert!(messages.iter().any(|m| matches!(
+        m,
+        ServerMessage::GameOver {
+            winner_id: None,
+            ..
+        }
+    )));
 }

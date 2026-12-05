@@ -1,5 +1,12 @@
 //! Startup options, separate from the rules reused by every game mode.
-use crate::config::{GameConfig, SPAWN_SPACING};
+use crate::{
+    config::{GameConfig, SPAWN_SPACING},
+    consensus::cluster::MAX_NODES,
+    lobby::Mode,
+};
+
+pub const DEFAULT_NODES: usize = 3;
+pub const DEFAULT_SABOTEURS: usize = 1;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ServerMode {
@@ -8,24 +15,45 @@ pub enum ServerMode {
     None,
     /// Reserved for a future primary/backup implementation.
     PrimaryBackup,
-    /// Reserved for the Multi-Paxos teaching implementation.
+    /// Multi-Paxos across simulated computers in this process.
     Paxos,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct ServerOptions {
     pub mode: ServerMode,
     pub game: GameConfig,
+    /// --PAXOS cluster size.
+    pub nodes: usize,
+    /// --PAXOS players per round who may destroy computers.
+    pub saboteurs: usize,
+}
+
+impl Default for ServerOptions {
+    fn default() -> Self {
+        Self {
+            mode: ServerMode::default(),
+            game: GameConfig::default(),
+            nodes: DEFAULT_NODES,
+            saboteurs: DEFAULT_SABOTEURS,
+        }
+    }
 }
 
 impl ServerOptions {
     pub const HELP: &str =
         "Usage: server [--NONE | --PB | --PAXOS] [--width 25] [--height 25] [--apples 3]
+              [--nodes 3] [--saboteurs 1]
 
 Modes (choose one):
   --NONE   Original standalone server at 10 moves/second (default).
   --PB     Primary/backup placeholder; exits without starting a server.
-  --PAXOS  Multi-Paxos placeholder; exits without starting a server.
+  --PAXOS  Multi-Paxos: every tick is decided by a simulated cluster of
+           computers. The browser shows each computer's state.
+
+Paxos options (only with --PAXOS):
+  --nodes      Computers in the cluster, 1 to 9 (default 3).
+  --saboteurs  Random players per round who may destroy computers (default 1).
 
 Dimensions are in cells. Each player gets a 5 x 5 starting area.
 A round starts when at least two players join and everyone is ready.
@@ -35,6 +63,7 @@ SNAKE_BIND_ADDRESS overrides the default listener, 0.0.0.0:8080.";
     pub fn from_args(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
         let mut options = Self::default();
         let mut mode_chosen = false;
+        let mut paxos_option = None;
         let mut args = args.into_iter();
         while let Some(flag) = args.next() {
             let mut value = || {
@@ -53,6 +82,22 @@ SNAKE_BIND_ADDRESS overrides the default listener, 0.0.0.0:8080.";
                     options.game.board.height = parse_dimension(&value()?, "Height")?;
                     continue;
                 }
+                "--nodes" => {
+                    options.nodes = value()?
+                        .parse()
+                        .ok()
+                        .filter(|nodes| (1..=MAX_NODES).contains(nodes))
+                        .ok_or(format!("Nodes must be an integer from 1 to {MAX_NODES}"))?;
+                    paxos_option = Some(flag);
+                    continue;
+                }
+                "--saboteurs" => {
+                    options.saboteurs = value()?
+                        .parse()
+                        .map_err(|_| "Saboteurs must be a nonnegative integer")?;
+                    paxos_option = Some(flag);
+                    continue;
+                }
                 "--apples" => {
                     options.game.apple_count = value()?
                         .parse()
@@ -66,8 +111,25 @@ SNAKE_BIND_ADDRESS overrides the default listener, 0.0.0.0:8080.";
             }
             options.mode = mode;
         }
+        if let Some(flag) = paxos_option
+            && options.mode != ServerMode::Paxos
+        {
+            return Err(format!("{flag} only applies to --PAXOS"));
+        }
         options.game.validate()?;
         Ok(options)
+    }
+
+    /// The lobby mode for a playable server mode.
+    pub fn lobby_mode(&self) -> Option<Mode> {
+        match self.mode {
+            ServerMode::None => Some(Mode::Standalone),
+            ServerMode::Paxos => Some(Mode::Paxos {
+                nodes: self.nodes,
+                saboteurs: self.saboteurs,
+            }),
+            ServerMode::PrimaryBackup => None,
+        }
     }
 }
 
@@ -137,6 +199,35 @@ mod tests {
         );
         assert_eq!(custom.player_capacity(), 96);
         assert_eq!(parse(&["--apples", "0"]).unwrap().apple_count, 0);
+    }
+
+    #[test]
+    fn paxos_cluster_options() {
+        let options = ServerOptions::from_args(
+            ["--nodes", "5", "--PAXOS", "--saboteurs", "2"].map(String::from),
+        )
+        .unwrap();
+        assert_eq!(
+            options.lobby_mode(),
+            Some(Mode::Paxos {
+                nodes: 5,
+                saboteurs: 2
+            })
+        );
+        let defaults = ServerOptions::from_args(["--PAXOS".to_string()]).unwrap();
+        assert_eq!((defaults.nodes, defaults.saboteurs), (3, 1));
+        for args in [
+            vec!["--PAXOS", "--nodes", "0"],
+            vec!["--PAXOS", "--nodes", "10"],
+            vec!["--PAXOS", "--saboteurs", "-1"],
+            vec!["--nodes", "3"],
+            vec!["--NONE", "--saboteurs", "1"],
+        ] {
+            assert!(
+                ServerOptions::from_args(args.iter().map(|a| a.to_string())).is_err(),
+                "accepted {args:?}"
+            );
+        }
     }
 
     #[test]
