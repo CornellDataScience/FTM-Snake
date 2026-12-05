@@ -28,7 +28,10 @@ The listener defaults to `0.0.0.0:8080`. To run an isolated second server:
 SNAKE_BIND_ADDRESS=127.0.0.1:18080 cargo run --bin server -- --NONE
 ```
 
-Vite's normal `/ws` proxy still targets port 8080. Restart your Rust process
+Vite's `/ws` proxy asks the view server (`SNAKE_VIEW_URL`, default
+`ws://127.0.0.1:8090`) for the primary on every new socket, so it follows a
+takeover. With no view server it uses `SNAKE_GAME_URL` (default
+`ws://127.0.0.1:8080`). A page on `/ws` rejoins with its id when the socket drops. Restart your Rust process
 after changing code; an already-running binary keeps its old behavior.
 
 ## Reading the code

@@ -198,12 +198,24 @@ function connectGame(serverUrl: string, generationId: number): void {
         window.setTimeout(() => {
           if (generationId === generation) connectThroughView(viewUrl, generationId);
         }, RECONNECT_DELAY_MS);
+      } else if (isDevProxy(serverUrl)) {
+        // The dev proxy routes each new socket to the current primary.
+        showOverlay("Reconnecting…");
+        window.setTimeout(() => {
+          if (generationId === generation) connectGame(serverUrl, generationId);
+        }, RECONNECT_DELAY_MS);
       } else {
         showOverlay("Disconnected from the game server");
       }
     },
   });
   connection = current;
+}
+
+/** True for the page's own `/ws` route, which Vite forwards to the primary. */
+function isDevProxy(serverUrl: string): boolean {
+  const url = new URL(serverUrl);
+  return url.host === window.location.host && url.pathname === "/ws";
 }
 
 /** Looks up the primary, then opens that game socket. Repeats only after the lookup fails. */
