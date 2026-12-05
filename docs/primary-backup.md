@@ -3,9 +3,8 @@
 Two game servers share one match. A separate view server tells them which one
 is primary. Only the primary runs the game and talks to players. The backup
 keeps the latest snapshot and becomes primary if the old one goes quiet.
-`--NONE` is unchanged and does not use any of this. `--PB` still exits: the
-view service, the snapshot, and the browser lookup exist, and the process that
-plays the match is not connected yet.
+`--NONE` is unchanged and does not use any of this. `--PB` runs the game
+servers.
 
 This is not Multi-Paxos. There is no ballot, no quorum, and no replicated log.
 There is one backup. A step the backup never acknowledged is gone when the
@@ -87,12 +86,26 @@ serving if the latest view is not `primary` or is older than 300 ms, and it
 closes its game sockets. The view server itself promotes after 500 ms, so a
 quiet primary has already stepped down before its backup is told to take over.
 
+## When the backup stops
+
+The view server only replaces a silent *primary*, so a dead backup stays in the
+view. The primary waits at most 200 ms for an ack. If none comes, it publishes
+anyway and skips that backup for 1 s before trying again. Steps published that
+way are not on any backup. A backup that comes back gets the whole match on the
+next step, since every snapshot is the full state.
+
+After a takeover, lobby players have 3 s to rejoin before they are dropped.
+During a round they stay listed until it ends, as in `--NONE`.
+
 ## Files
 
 - `src/primary_backup/view.rs`: who is primary and who is backup.
 - `src/primary_backup/handoff.rs`: the snapshot and its capture and restore.
 - `src/primary_backup/server.rs`: the view server's WebSocket listener.
 - `src/bin/view.rs`: the `view` command.
+- `src/server/pb/`: the `--PB` runtime. `node.rs` owns the match and the role,
+  `replica.rs` is the snapshot/ack link, `ping.rs` talks to the view server, and
+  `connection.rs` is one player's socket.
 - `web/`: the checkbox, the one-shot primary lookup, and rejoin.
 - `Snake`, `Game`, and `Round` expose the getters and restore constructors the
   snapshot needs. `Join` carries optional `player_id`.
@@ -107,13 +120,14 @@ cargo run --bin server -- --NONE
 cargo test --all-targets
 ```
 
-The view server listens on `0.0.0.0:8090`. Two game servers would listen on
-their own ports and ping it:
+The view server listens on `0.0.0.0:8090`. Two game servers listen on their
+own ports and ping it:
 
 ```sh
 SNAKE_BIND_ADDRESS=0.0.0.0:8080 cargo run --bin server -- --PB --id s1 --view ws://127.0.0.1:8090
 SNAKE_BIND_ADDRESS=0.0.0.0:8081 cargo run --bin server -- --PB --id s2 --view ws://127.0.0.1:8090
 ```
 
-`--PB` still prints an explanation and exits. Those commands are the intended
-shape of the game runtime, not a running match. See [the server guide](server.md).
+Each game server tells browsers to use the address it reached the view server
+from, so across a LAN give `--view` the view machine's LAN address. See
+[the server guide](server.md).

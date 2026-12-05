@@ -6,25 +6,35 @@ pub enum ServerMode {
     /// Original single-server game, with no replication or consensus log.
     #[default]
     None,
-    /// Reserved for a future primary/backup implementation.
+    /// One primary and one backup, chosen by the view server.
     PrimaryBackup,
     /// Reserved for the Multi-Paxos teaching implementation.
     Paxos,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ServerOptions {
     pub mode: ServerMode,
     pub game: GameConfig,
+    /// `--PB` only: this server's name and the view server's address.
+    pub primary_backup: Option<PrimaryBackupOptions>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrimaryBackupOptions {
+    pub id: String,
+    pub view: String,
 }
 
 impl ServerOptions {
     pub const HELP: &str =
-        "Usage: server [--NONE | --PB | --PAXOS] [--width 25] [--height 25] [--apples 3]
+        "Usage: server [--NONE | --PB --id s1 --view ws://127.0.0.1:8090 | --PAXOS]
+              [--width 25] [--height 25] [--apples 3]
 
 Modes (choose one):
   --NONE   Original standalone server at 10 moves/second (default).
-  --PB     Primary/backup placeholder; exits without starting a server.
+  --PB     Primary or backup, as the view server decides. Needs --id (this
+           server's name) and --view (the view server's ws:// address).
   --PAXOS  Multi-Paxos placeholder; exits without starting a server.
 
 Dimensions are in cells. Each player gets a 5 x 5 starting area.
@@ -35,6 +45,8 @@ SNAKE_BIND_ADDRESS overrides the default listener, 0.0.0.0:8080.";
     pub fn from_args(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
         let mut options = Self::default();
         let mut mode_chosen = false;
+        let mut id = None;
+        let mut view = None;
         let mut args = args.into_iter();
         while let Some(flag) = args.next() {
             let mut value = || {
@@ -53,6 +65,14 @@ SNAKE_BIND_ADDRESS overrides the default listener, 0.0.0.0:8080.";
                     options.game.board.height = parse_dimension(&value()?, "Height")?;
                     continue;
                 }
+                "--id" => {
+                    id = Some(value()?);
+                    continue;
+                }
+                "--view" => {
+                    view = Some(value()?);
+                    continue;
+                }
                 "--apples" => {
                     options.game.apple_count = value()?
                         .parse()
@@ -66,8 +86,33 @@ SNAKE_BIND_ADDRESS overrides the default listener, 0.0.0.0:8080.";
             }
             options.mode = mode;
         }
+        options.primary_backup = match (options.mode, id, view) {
+            (ServerMode::PrimaryBackup, Some(id), Some(view)) => {
+                Some(PrimaryBackupOptions::new(id, view)?)
+            }
+            (ServerMode::PrimaryBackup, _, _) => {
+                return Err(
+                    "--PB needs --id and --view, e.g. --id s1 --view ws://127.0.0.1:8090".into(),
+                );
+            }
+            (_, None, None) => None,
+            _ => return Err("--id and --view are only used with --PB".into()),
+        };
         options.game.validate()?;
         Ok(options)
+    }
+}
+
+impl PrimaryBackupOptions {
+    fn new(id: String, view: String) -> Result<Self, String> {
+        let id = id.trim().to_string();
+        if id.is_empty() {
+            return Err("--id must not be empty".into());
+        }
+        if !view.starts_with("ws://") {
+            return Err(format!("--view must be a ws:// address, not {view}"));
+        }
+        Ok(Self { id, view })
     }
 }
 
@@ -101,6 +146,10 @@ mod tests {
                 vec!["--width", "60", flag, "--apples", "0"],
                 vec!["--width", "60", "--apples", "0", flag],
             ] {
+                let mut args = args;
+                if mode == ServerMode::PrimaryBackup {
+                    args.extend(["--id", "s1", "--view", "ws://127.0.0.1:8090"]);
+                }
                 let options = ServerOptions::from_args(args.into_iter().map(String::from)).unwrap();
                 assert_eq!(options.mode, mode);
                 assert_eq!(options.game.board.width, 60);
@@ -116,6 +165,31 @@ mod tests {
                 let error = ServerOptions::from_args([first.into(), second.into()]).unwrap_err();
                 assert!(error.contains("Choose only one server mode"));
             }
+        }
+    }
+
+    #[test]
+    fn primary_backup_needs_an_id_and_a_view_and_nothing_else_takes_them() {
+        let args = |list: &[&str]| ServerOptions::from_args(list.iter().map(|a| a.to_string()));
+        let options = args(&["--PB", "--id", "s2", "--view", "ws://10.0.0.5:8090"]).unwrap();
+        assert_eq!(
+            options.primary_backup,
+            Some(PrimaryBackupOptions {
+                id: "s2".into(),
+                view: "ws://10.0.0.5:8090".into()
+            })
+        );
+        assert!(args(&["--NONE"]).unwrap().primary_backup.is_none());
+        for bad in [
+            vec!["--PB"],
+            vec!["--PB", "--id", "s1"],
+            vec!["--PB", "--view", "ws://127.0.0.1:8090"],
+            vec!["--PB", "--id", " ", "--view", "ws://127.0.0.1:8090"],
+            vec!["--PB", "--id", "s1", "--view", "127.0.0.1:8090"],
+            vec!["--NONE", "--id", "s1"],
+            vec!["--PAXOS", "--view", "ws://127.0.0.1:8090"],
+        ] {
+            assert!(args(&bad).is_err(), "accepted {bad:?}");
         }
     }
 

@@ -6,17 +6,21 @@
 # Play the original standalone game (also the default with no mode flag).
 cargo run --bin server -- --NONE --width 60 --height 40 --apples 20
 
-# Reserved modes: each prints an explanation and exits with a failure status.
-cargo run --bin server -- --PB
+# Primary/backup: a view server, then two game servers (see primary-backup.md).
+cargo run --bin view -- --listen 0.0.0.0:8090
+SNAKE_BIND_ADDRESS=0.0.0.0:8080 cargo run --bin server -- --PB --id s1 --view ws://127.0.0.1:8090
+SNAKE_BIND_ADDRESS=0.0.0.0:8081 cargo run --bin server -- --PB --id s2 --view ws://127.0.0.1:8090
+
+# Reserved mode: prints an explanation and exits with a failure status.
 cargo run --bin server -- --PAXOS
 
 cargo run --bin server -- --help
 ```
 
 Pass at most one mode flag. `--NONE` has no consensus log, replication or voting.
-`--PB` means primary/backup; that protocol has not been implemented.
-`--PAXOS` has separate teaching interfaces, but no distributed runtime yet.
-Neither placeholder falls back to a playable standalone server.
+`--PB` means primary/backup and needs `--id` and `--view`.
+`--PAXOS` has separate teaching interfaces, but no distributed runtime yet, and
+does not fall back to a playable standalone server.
 
 The listener defaults to `0.0.0.0:8080`. To run an isolated second server:
 
@@ -33,7 +37,8 @@ after changing code; an already-running binary keeps its old behavior.
    and calls the library entry point.
 2. `src/server/options.rs` parses `ServerOptions`. `GameConfig` in `src/config.rs`
    contains only game settings, validation, and board capacity.
-3. `src/server/mod.rs` selects the runtime. Only NONE currently binds a listener.
+3. `src/server/mod.rs` selects the runtime. NONE and PB bind a listener; PB's
+   runtime is `src/server/pb/` (see [the primary/backup guide](primary-backup.md)).
 4. `src/server/connection.rs` owns each WebSocket, waits for an accepted join,
    maps browser messages to lobby events, and enforces heartbeat timeouts.
 5. `src/lobby/mod.rs` owns the player list and readiness. A single event loop
@@ -79,7 +84,7 @@ The browser protocol includes reserved message types for future features;
 - For Paxos, build on `src/consensus/` and [its interface guide](consensus.md).
   `LocalProposer` is only a local test adapter. Wiring it to `--PAXOS` would not
   implement Paxos. Primary/backup has its own view service and snapshot; see
-  [its guide](primary-backup.md). `--PB` does not run the match yet.
+  [its guide](primary-backup.md). `--PB` runs in `src/server/pb/`.
 
 `cargo test --all-targets` covers mode parsing, unavailable modes, game rules,
 lobby lifecycle, standalone timing and the separate consensus contracts.

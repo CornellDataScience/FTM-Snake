@@ -35,9 +35,9 @@ cargo run --bin server -- --help
 ```
 
 - `--NONE`: original standalone server, **10 moves per second**; the default if omitted.
-- `--PB`: primary/backup placeholder. Prints an explanation and exits without listening.
+- `--PB --id s1 --view ws://HOST:8090`: primary/backup. Needs a running view server; see [Primary/backup](#primarybackup).
 - `--PAXOS`: Multi-Paxos placeholder. Prints an explanation and exits without listening.
-- Choose only one mode. PB and Paxos algorithms are not implemented yet.
+- Choose only one mode. Paxos is not implemented yet.
 - `--width`: board columns, default **25**.
 - `--height`: board rows, default **25**.
 - `--apples`: target apples on the board, default **3**; **0** disables apples.
@@ -258,11 +258,25 @@ without moving the game.
 
 ## Primary/backup
 
-A view server names one primary and one backup. The primary would run the
-match and send snapshots to the backup. See [the primary/backup guide](docs/primary-backup.md)
-for membership, the snapshot, and what the browser does when the primary
-changes. The view service, snapshot, and browser lookup exist. `--PB` still
-exits until the game runtime is connected.
+A view server names one primary and one backup. The primary runs the match and
+sends each change to the backup before players see it. If the primary stops, the
+backup takes over and browsers rejoin with the same player ids.
+
+```sh
+cargo run --bin view -- --listen 0.0.0.0:8090
+SNAKE_BIND_ADDRESS=0.0.0.0:8080 cargo run --bin server -- --PB --id s1 --view ws://127.0.0.1:8090
+SNAKE_BIND_ADDRESS=0.0.0.0:8081 cargo run --bin server -- --PB --id s2 --view ws://127.0.0.1:8090
+```
+
+Start the view server first. In the browser, put the view server's address in
+the Lobby IP field and tick the view-server checkbox. Across a LAN, give `--view`
+the view machine's LAN address (not `127.0.0.1`): each game server tells browsers
+to use the address it reached the view server from.
+
+Limits: there is one backup. A step the backup never acknowledged is gone. If both
+game servers stop, the match is gone. A backup that stops is never removed from the
+view, so the primary keeps playing without one (retrying it every second). See
+[the primary/backup guide](docs/primary-backup.md).
 
 For an isolated local test, set `SNAKE_BIND_ADDRESS=127.0.0.1:18080` before the
 server command. The default remains `0.0.0.0:8080`; the normal Vite proxy expects
