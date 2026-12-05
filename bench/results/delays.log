@@ -1,0 +1,28 @@
+delay= 0ms paxos5    capped: ticks_per_s=10.0, jitter_sd_ms=1.6, p99_tick_ms=102.9, late_pct=0.0, input_avg_ms=62.9, input_p95_ms=95.5
+                        uncapped: max_ticks_per_s=100.0, rounds=152, note=per simulated second
+delay= 0ms pb_ack    capped: ticks_per_s=10.0, jitter_sd_ms=1.3, p99_tick_ms=102.5, late_pct=0.0, input_avg_ms=56.4, input_p95_ms=95.4, missed=0
+                        uncapped: max_ticks_per_s=3364.5, rounds=112, missed=0, src=server
+delay= 0ms pb_noack  capped: ticks_per_s=10.0, jitter_sd_ms=1.1, p99_tick_ms=103.3, late_pct=0.0, input_avg_ms=54.3, input_p95_ms=91.7, missed=0
+                        uncapped: max_ticks_per_s=2812.4, rounds=66, missed=0, src=client
+delay= 5ms paxos5    capped: ticks_per_s=10.0, jitter_sd_ms=2.1, p99_tick_ms=104.2, late_pct=0.0, input_avg_ms=65.1, input_p95_ms=95.6
+                        uncapped: max_ticks_per_s=99.0, rounds=102, note=per simulated second
+delay= 5ms pb_ack    capped: ticks_per_s=10.0, jitter_sd_ms=2.9, p99_tick_ms=106.9, late_pct=0.0, input_avg_ms=57.1, input_p95_ms=93.7, missed=0
+                        uncapped: max_ticks_per_s=74.7, rounds=3, missed=0, src=server
+delay= 5ms pb_noack  capped: ticks_per_s=10.0, jitter_sd_ms=1.3, p99_tick_ms=102.7, late_pct=0.0, input_avg_ms=55.4, input_p95_ms=91.3, missed=0
+                        uncapped: max_ticks_per_s=2339.7, rounds=62, missed=0, src=client
+delay=20ms paxos5    capped: ticks_per_s=9.9, jitter_sd_ms=6.5, p99_tick_ms=142.6, late_pct=2.1, input_avg_ms=83.9, input_p95_ms=131.2
+                        uncapped: max_ticks_per_s=24.7, rounds=134, note=per simulated second
+delay=20ms pb_ack    capped: ticks_per_s=10.0, jitter_sd_ms=2.0, p99_tick_ms=104.7, late_pct=0.0, input_avg_ms=93.1, input_p95_ms=142.6, missed=0
+                        uncapped: max_ticks_per_s=18.1, rounds=1, missed=0, src=server
+delay=20ms pb_noack  capped: ticks_per_s=10.0, jitter_sd_ms=1.5, p99_tick_ms=103.6, late_pct=0.0, input_avg_ms=61.5, input_p95_ms=92.9, missed=0
+                        uncapped: max_ticks_per_s=3221.8, rounds=61, missed=0, src=client
+delay=50ms paxos5    capped: ticks_per_s=9.8, jitter_sd_ms=15.3, p99_tick_ms=204.4, late_pct=2.1, input_avg_ms=158.5, input_p95_ms=196.8
+                        uncapped: max_ticks_per_s=9.9, rounds=129, note=per simulated second
+delay=50ms pb_ack    capped: ticks_per_s=9.3, jitter_sd_ms=63.2, p99_tick_ms=303.4, late_pct=8.0, input_avg_ms=68.6, input_p95_ms=94.0, missed=12
+                        uncapped: max_ticks_per_s=4589.6, rounds=47, missed=5, src=client
+delay=50ms pb_noack  capped: ticks_per_s=10.0, jitter_sd_ms=1.3, p99_tick_ms=103.1, late_pct=0.0, input_avg_ms=62.6, input_p95_ms=95.1, missed=13
+                        uncapped: max_ticks_per_s=2557.6, rounds=63, missed=5, src=client
+delay=0ms pb_ack: freeze_ms=660.9, rollback_ticks=0; freeze_ms=595.9, rollback_ticks=0; freeze_ms=1091.2, rollback_ticks=None; freeze_ms=662.1, rollback_ticks=0; freeze_ms=663.9, rollback_ticks=0; freeze_ms=689.6, rollback_ticks=0
+delay=0ms pb_noack: freeze_ms=654.3, rollback_ticks=0; freeze_ms=653.5, rollback_ticks=0; freeze_ms=662.4, rollback_ticks=None; freeze_ms=721.2, rollback_ticks=0; freeze_ms=1076.6, rollback_ticks=None; freeze_ms=635.5, rollback_ticks=0
+delay=20ms pb_ack: freeze_ms=589.2, rollback_ticks=None; freeze_ms=634.1, rollback_ticks=0; freeze_ms=604.9, rollback_ticks=0; freeze_ms=1122.6, rollback_ticks=None; freeze_ms=596.7, rollback_ticks=None; freeze_ms=1135.5, rollback_ticks=None
+delay=20ms pb_noack: freeze_ms=583.4, rollback_ticks=0; freeze_ms=666.5, rollback_ticks=0; freeze_ms=1073.2, rollback_ticks=None; freeze_ms=731.0, rollback_ticks=0; freeze_ms=627.1, rollback_ticks=0; freeze_ms=642.0, rollback_ticks=0

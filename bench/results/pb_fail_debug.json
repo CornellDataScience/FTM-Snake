@@ -1,0 +1,154 @@
+{
+ "pb_fail": [
+  {
+   "gap_ms": 657.9903331585228,
+   "resume_at": 1917863.554471041,
+   "last_before": 1917862.896480708,
+   "first_msg_ms": 517.8137088660151,
+   "cells_moved": 1,
+   "takeover_ms": 488.528833957389,
+   "reconnected_ms": 591.9681249652058,
+   "round_survived": true
+  },
+  {
+   "gap_ms": 594.9550000950694,
+   "resume_at": 1917914.112563,
+   "last_before": 1917913.517608,
+   "first_msg_ms": 519.0995829179883,
+   "cells_moved": 1,
+   "takeover_ms": 474.0430419333279,
+   "reconnected_ms": 577.4369169957936,
+   "round_survived": true
+  },
+  {
+   "gap_ms": 1084.330250043422,
+   "resume_at": 1917938.955212208,
+   "last_before": 1917937.870881958,
+   "first_msg_ms": 1027.1399170160294,
+   "cells_moved": 4,
+   "takeover_ms": 555.2334589883685,
+   "reconnected_ms": 1027.1399170160294,
+   "round_survived": true
+  },
+  {
+   "gap_ms": 1094.637124799192,
+   "resume_at": 1918003.481878291,
+   "last_before": 1918002.387241166,
+   "first_msg_ms": 1043.9884578809142,
+   "cells_moved": 4,
+   "takeover_ms": 542.8175830747932,
+   "reconnected_ms": 1043.9884578809142,
+   "round_survived": true
+  },
+  {
+   "gap_ms": 666.9320841319859,
+   "resume_at": 1918027.810492125,
+   "last_before": 1918027.143560041,
+   "first_msg_ms": 523.8040001131594,
+   "cells_moved": 1,
+   "takeover_ms": 501.34700001217425,
+   "reconnected_ms": 606.0496252030134,
+   "round_survived": true
+  },
+  {
+   "gap_ms": 631.6576660610735,
+   "resume_at": 1918089.702945041,
+   "last_before": 1918089.071287375,
+   "first_msg_ms": 535.1456659846008,
+   "cells_moved": 1,
+   "takeover_ms": 492.1554159373045,
+   "reconnected_ms": 535.1456659846008,
+   "round_survived": true
+  },
+  {
+   "gap_ms": 1086.9494581129402,
+   "resume_at": 1918126.211574708,
+   "last_before": 1918125.12462525,
+   "first_msg_ms": 1038.1418750621378,
+   "cells_moved": 24,
+   "takeover_ms": 559.3250829260796,
+   "reconnected_ms": 1038.1418750621378,
+   "round_survived": true
+  },
+  {
+   "gap_ms": 629.9179999623448,
+   "resume_at": 1918190.845153833,
+   "last_before": 1918190.215235833,
+   "first_msg_ms": 532.4018751271069,
+   "cells_moved": 1,
+   "takeover_ms": 462.38333312794566,
+   "reconnected_ms": 566.7072080541402,
+   "round_survived": true
+  },
+  {
+   "gap_ms": 543.6413339339197,
+   "resume_at": 1918202.549074625,
+   "last_before": 1918202.005433291,
+   "first_msg_ms": 522.8017920162529,
+   "cells_moved": 1,
+   "takeover_ms": 435.75587519444525,
+   "reconnected_ms": 538.3099589962512,
+   "round_survived": true
+  },
+  {
+   "gap_ms": 661.9345829822123,
+   "resume_at": 1918211.572875333,
+   "last_before": 1918210.91094075,
+   "first_msg_ms": 518.7997501343489,
+   "cells_moved": 1,
+   "takeover_ms": 496.0930000524968,
+   "reconnected_ms": 597.8070420678705,
+   "round_survived": true
+  },
+  {
+   "gap_ms": 684.705083956942,
+   "resume_at": 1918237.622331,
+   "last_before": 1918236.937625916,
+   "first_msg_ms": 518.9282079227269,
+   "cells_moved": 1,
+   "takeover_ms": 512.7242079470307,
+   "reconnected_ms": 616.7969999369234,
+   "round_survived": true
+  },
+  {
+   "gap_ms": 678.7101661320776,
+   "resume_at": 1918271.859990416,
+   "last_before": 1918271.18128025,
+   "first_msg_ms": 523.178624920547,
+   "cells_moved": 1,
+   "takeover_ms": 515.5150420032442,
+   "reconnected_ms": 618.8835001084954,
+   "round_survived": true
+  },
+  {
+   "gap_ms": 1077.6354998815805,
+   "resume_at": 1918293.698981166,
+   "last_before": 1918292.621345666,
+   "first_msg_ms": 1040.0107908062637,
+   "cells_moved": 5,
+   "takeover_ms": 531.5175829455256,
+   "reconnected_ms": 1040.0107908062637,
+   "round_survived": true
+  },
+  {
+   "gap_ms": 613.485915819183,
+   "resume_at": 1918300.769045791,
+   "last_before": 1918300.155559875,
+   "first_msg_ms": 518.2356250006706,
+   "cells_moved": 1,
+   "takeover_ms": 479.98641710728407,
+   "reconnected_ms": 518.2356250006706,
+   "round_survived": true
+  },
+  {
+   "gap_ms": 1098.8549590110779,
+   "resume_at": 1918343.691433125,
+   "last_before": 1918342.592578166,
+   "first_msg_ms": 1036.6978340316564,
+   "cells_moved": 4,
+   "takeover_ms": 549.1524171084166,
+   "reconnected_ms": 1036.6978340316564,
+   "round_survived": true
+  }
+ ]
+}

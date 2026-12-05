@@ -1,0 +1,392 @@
+{
+ "0": {
+  "steady": {
+   "states": 200,
+   "never_stored_pct": 0.0,
+   "skipped_pct": 0.49019607843137253,
+   "timed_out_pct": 0.0,
+   "rollback_if_crash_avg": 0,
+   "rollback_if_crash_p95": 0.0,
+   "rollback_if_crash_max": 0,
+   "fully_in_sync_pct": 100.0
+  },
+  "failovers": [
+   {
+    "primary_seq": 29,
+    "restored_seq": 29,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 598.8496248610318
+   },
+   {
+    "primary_seq": 77,
+    "restored_seq": 77,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 616.8537090998143
+   },
+   {
+    "primary_seq": 128,
+    "restored_seq": 128,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 623.8729171454906
+   },
+   {
+    "primary_seq": 174,
+    "restored_seq": 174,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": null,
+    "freeze_ms": 1043.2934169657528
+   },
+   {
+    "primary_seq": 233,
+    "restored_seq": 233,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 626.543042017147
+   },
+   {
+    "primary_seq": 282,
+    "restored_seq": 282,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 637.4272499233484
+   },
+   {
+    "primary_seq": 331,
+    "restored_seq": 331,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 620.6708329264075
+   },
+   {
+    "primary_seq": 416,
+    "restored_seq": 416,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": null,
+    "freeze_ms": 1086.0150419175625
+   }
+  ]
+ },
+ "20": {
+  "steady": {
+   "states": 200,
+   "never_stored_pct": 0.5,
+   "skipped_pct": 1.951219512195122,
+   "timed_out_pct": 0.0,
+   "rollback_if_crash_avg": 0,
+   "rollback_if_crash_p95": 0.0,
+   "rollback_if_crash_max": 0,
+   "fully_in_sync_pct": 100.0
+  },
+  "failovers": [
+   {
+    "primary_seq": 34,
+    "restored_seq": 34,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 598.5144160222262
+   },
+   {
+    "primary_seq": 92,
+    "restored_seq": 92,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 692.6552499644458
+   },
+   {
+    "primary_seq": 138,
+    "restored_seq": 138,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": null,
+    "freeze_ms": 1049.0614578593522
+   },
+   {
+    "primary_seq": 194,
+    "restored_seq": 194,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 638.300291961059
+   },
+   {
+    "primary_seq": 241,
+    "restored_seq": 241,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 653.4949999768287
+   },
+   {
+    "primary_seq": 299,
+    "restored_seq": 299,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 272,
+    "freeze_ms": 1062.5040829181671
+   },
+   {
+    "primary_seq": 353,
+    "restored_seq": 353,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 620.9454168565571
+   },
+   {
+    "primary_seq": 405,
+    "restored_seq": 405,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 628.1672909390181
+   }
+  ]
+ },
+ "50": {
+  "steady": {
+   "states": 200,
+   "never_stored_pct": 4.5,
+   "skipped_pct": 6.341463414634147,
+   "timed_out_pct": 0.0,
+   "rollback_if_crash_avg": 0.5728643216080402,
+   "rollback_if_crash_p95": 1.0,
+   "rollback_if_crash_max": 6,
+   "fully_in_sync_pct": 45.22613065326633
+  },
+  "failovers": [
+   {
+    "primary_seq": 38,
+    "restored_seq": 37,
+    "rollback_ticks": 1,
+    "match_lost": false,
+    "client_rollback": 1,
+    "freeze_ms": 581.5960420295596
+   },
+   {
+    "primary_seq": 93,
+    "restored_seq": 93,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 613.028374966234
+   },
+   {
+    "primary_seq": 140,
+    "restored_seq": 140,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": null,
+    "freeze_ms": 612.839334178716
+   },
+   {
+    "primary_seq": 199,
+    "restored_seq": 198,
+    "rollback_ticks": 1,
+    "match_lost": false,
+    "client_rollback": 1,
+    "freeze_ms": 579.1040828917176
+   },
+   {
+    "primary_seq": 246,
+    "restored_seq": 245,
+    "rollback_ticks": 1,
+    "match_lost": false,
+    "client_rollback": null,
+    "freeze_ms": 1126.9569580908865
+   },
+   {
+    "primary_seq": 301,
+    "restored_seq": 301,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": null,
+    "freeze_ms": 561.0769588965923
+   },
+   {
+    "primary_seq": 354,
+    "restored_seq": 353,
+    "rollback_ticks": 1,
+    "match_lost": false,
+    "client_rollback": 1,
+    "freeze_ms": 579.4710000045598
+   },
+   {
+    "primary_seq": 401,
+    "restored_seq": 401,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 683.2119161263108
+   }
+  ]
+ },
+ "100": {
+  "steady": {
+   "states": 200,
+   "never_stored_pct": 52.0,
+   "skipped_pct": 52.68292682926829,
+   "timed_out_pct": 0.0,
+   "rollback_if_crash_avg": 1.6582914572864322,
+   "rollback_if_crash_p95": 2.0999999999999943,
+   "rollback_if_crash_max": 9,
+   "fully_in_sync_pct": 1.5075376884422111
+  },
+  "failovers": [
+   {
+    "primary_seq": 27,
+    "restored_seq": 27,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 672.6339999586344
+   },
+   {
+    "primary_seq": 77,
+    "restored_seq": 76,
+    "rollback_ticks": 1,
+    "match_lost": false,
+    "client_rollback": 1,
+    "freeze_ms": 524.3334581609815
+   },
+   {
+    "primary_seq": 122,
+    "restored_seq": 122,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 666.4181249216199
+   },
+   {
+    "primary_seq": 175,
+    "restored_seq": 174,
+    "rollback_ticks": 1,
+    "match_lost": false,
+    "client_rollback": 90,
+    "freeze_ms": 1028.5090000834316
+   },
+   {
+    "primary_seq": 267,
+    "restored_seq": 266,
+    "rollback_ticks": 1,
+    "match_lost": false,
+    "client_rollback": 1,
+    "freeze_ms": 529.2094999458641
+   },
+   {
+    "primary_seq": 321,
+    "restored_seq": 319,
+    "rollback_ticks": 2,
+    "match_lost": false,
+    "client_rollback": 2,
+    "freeze_ms": 541.0704999230802
+   },
+   {
+    "primary_seq": 378,
+    "restored_seq": 377,
+    "rollback_ticks": 1,
+    "match_lost": false,
+    "client_rollback": 1,
+    "freeze_ms": 592.1307499520481
+   },
+   {
+    "primary_seq": 425,
+    "restored_seq": 425,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 661.7896249517798
+   }
+  ]
+ },
+ "150": {
+  "steady": {
+   "states": 200,
+   "never_stored_pct": 68.0,
+   "skipped_pct": 68.29268292682927,
+   "timed_out_pct": 0.0,
+   "rollback_if_crash_avg": 2.693467336683417,
+   "rollback_if_crash_p95": 4.0,
+   "rollback_if_crash_max": 11,
+   "fully_in_sync_pct": 0.0
+  },
+  "failovers": [
+   {
+    "primary_seq": 31,
+    "restored_seq": 28,
+    "rollback_ticks": 3,
+    "match_lost": false,
+    "client_rollback": 3,
+    "freeze_ms": 518.1704999413341
+   },
+   {
+    "primary_seq": 86,
+    "restored_seq": 86,
+    "rollback_ticks": 0,
+    "match_lost": false,
+    "client_rollback": 0,
+    "freeze_ms": 638.4622089099139
+   },
+   {
+    "primary_seq": 133,
+    "restored_seq": 132,
+    "rollback_ticks": 1,
+    "match_lost": false,
+    "client_rollback": null,
+    "freeze_ms": 1030.6669580750167
+   },
+   {
+    "primary_seq": 190,
+    "restored_seq": 188,
+    "rollback_ticks": 2,
+    "match_lost": false,
+    "client_rollback": 2,
+    "freeze_ms": 557.4647500179708
+   },
+   {
+    "primary_seq": 245,
+    "restored_seq": 243,
+    "rollback_ticks": 2,
+    "match_lost": false,
+    "client_rollback": 2,
+    "freeze_ms": 562.4061250127852
+   },
+   {
+    "primary_seq": 299,
+    "restored_seq": 298,
+    "rollback_ticks": 1,
+    "match_lost": false,
+    "client_rollback": 1,
+    "freeze_ms": 567.1432921662927
+   },
+   {
+    "primary_seq": 354,
+    "restored_seq": 353,
+    "rollback_ticks": 1,
+    "match_lost": false,
+    "client_rollback": 1,
+    "freeze_ms": 554.4424999970943
+   },
+   {
+    "primary_seq": 406,
+    "restored_seq": 405,
+    "rollback_ticks": 1,
+    "match_lost": false,
+    "client_rollback": 1,
+    "freeze_ms": 592.9360000882298
+   }
+  ]
+ }
+}

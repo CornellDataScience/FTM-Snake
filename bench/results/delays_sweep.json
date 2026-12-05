@@ -1,0 +1,198 @@
+{
+ "paxos5@0": {
+  "capped": {
+   "ticks_per_s": 9.990433628872054,
+   "jitter_sd_ms": 1.6269333487786548,
+   "p99_tick_ms": 102.86172814667225,
+   "late_pct": 0.0,
+   "input_avg_ms": 62.87614107978615,
+   "input_p95_ms": 95.48136863159016
+  },
+  "uncapped": {
+   "max_ticks_per_s": 100.0,
+   "rounds": 152,
+   "note": "per simulated second"
+  }
+ },
+ "pb_ack@0": {
+  "capped": {
+   "ticks_per_s": 9.998076516443591,
+   "jitter_sd_ms": 1.2777690876687937,
+   "p99_tick_ms": 102.48299502767622,
+   "late_pct": 0.0,
+   "input_avg_ms": 56.36106998203917,
+   "input_p95_ms": 95.3697043703869,
+   "missed": 0
+  },
+  "uncapped": {
+   "max_ticks_per_s": 3364.5129104293464,
+   "rounds": 112,
+   "missed": 0,
+   "src": "server"
+  }
+ },
+ "pb_noack@0": {
+  "capped": {
+   "ticks_per_s": 9.997442097481049,
+   "jitter_sd_ms": 1.062317771590083,
+   "p99_tick_ms": 103.29416119493546,
+   "late_pct": 0.0,
+   "input_avg_ms": 54.30169517925957,
+   "input_p95_ms": 91.71212501823902,
+   "missed": 0
+  },
+  "uncapped": {
+   "max_ticks_per_s": 2812.399286213493,
+   "rounds": 66,
+   "missed": 0,
+   "src": "client"
+  }
+ },
+ "paxos5@5": {
+  "capped": {
+   "ticks_per_s": 9.9895205852914,
+   "jitter_sd_ms": 2.0768852339645774,
+   "p99_tick_ms": 104.24405105412006,
+   "late_pct": 0.0,
+   "input_avg_ms": 65.09049412418614,
+   "input_p95_ms": 95.63552550971508
+  },
+  "uncapped": {
+   "max_ticks_per_s": 98.98929845422117,
+   "rounds": 102,
+   "note": "per simulated second"
+  }
+ },
+ "pb_ack@5": {
+  "capped": {
+   "ticks_per_s": 9.997504594041478,
+   "jitter_sd_ms": 2.904044817349463,
+   "p99_tick_ms": 106.93621518090369,
+   "late_pct": 0.0,
+   "input_avg_ms": 57.083454661314256,
+   "input_p95_ms": 93.6757706804201,
+   "missed": 0
+  },
+  "uncapped": {
+   "max_ticks_per_s": 74.65191112138206,
+   "rounds": 3,
+   "missed": 0,
+   "src": "server"
+  }
+ },
+ "pb_noack@5": {
+  "capped": {
+   "ticks_per_s": 9.998157693912228,
+   "jitter_sd_ms": 1.268326712322014,
+   "p99_tick_ms": 102.66774475574493,
+   "late_pct": 0.0,
+   "input_avg_ms": 55.39470069025728,
+   "input_p95_ms": 91.26573316752909,
+   "missed": 0
+  },
+  "uncapped": {
+   "max_ticks_per_s": 2339.6658864220367,
+   "rounds": 62,
+   "missed": 0,
+   "src": "client"
+  }
+ },
+ "paxos5@20": {
+  "capped": {
+   "ticks_per_s": 9.911837086269172,
+   "jitter_sd_ms": 6.505317489917955,
+   "p99_tick_ms": 142.64578160829842,
+   "late_pct": 2.0547945205479454,
+   "input_avg_ms": 83.9274780655449,
+   "input_p95_ms": 131.2239374965429
+  },
+  "uncapped": {
+   "max_ticks_per_s": 24.747474747474747,
+   "rounds": 134,
+   "note": "per simulated second"
+  }
+ },
+ "pb_ack@20": {
+  "capped": {
+   "ticks_per_s": 9.996233829631596,
+   "jitter_sd_ms": 2.030145620864491,
+   "p99_tick_ms": 104.70100634964183,
+   "late_pct": 0.0,
+   "input_avg_ms": 93.10065247019396,
+   "input_p95_ms": 142.60557065717876,
+   "missed": 0
+  },
+  "uncapped": {
+   "max_ticks_per_s": 18.09227651792354,
+   "rounds": 1,
+   "missed": 0,
+   "src": "server"
+  }
+ },
+ "pb_noack@20": {
+  "capped": {
+   "ticks_per_s": 9.996895650511933,
+   "jitter_sd_ms": 1.4888844028075254,
+   "p99_tick_ms": 103.57360859401524,
+   "late_pct": 0.0,
+   "input_avg_ms": 61.46945127167125,
+   "input_p95_ms": 92.87656242959203,
+   "missed": 0
+  },
+  "uncapped": {
+   "max_ticks_per_s": 3221.825623407439,
+   "rounds": 61,
+   "missed": 0,
+   "src": "client"
+  }
+ },
+ "paxos5@50": {
+  "capped": {
+   "ticks_per_s": 9.784903445335756,
+   "jitter_sd_ms": 15.262188191293435,
+   "p99_tick_ms": 204.44258958101273,
+   "late_pct": 2.0833333333333335,
+   "input_avg_ms": 158.49816070383298,
+   "input_p95_ms": 196.79054953157902
+  },
+  "uncapped": {
+   "max_ticks_per_s": 9.8989898989899,
+   "rounds": 129,
+   "note": "per simulated second"
+  }
+ },
+ "pb_ack@50": {
+  "capped": {
+   "ticks_per_s": 9.253529562045518,
+   "jitter_sd_ms": 63.19197229890494,
+   "p99_tick_ms": 303.42921984381974,
+   "late_pct": 7.971014492753623,
+   "input_avg_ms": 68.5812316095347,
+   "input_p95_ms": 94.01432889280842,
+   "missed": 12
+  },
+  "uncapped": {
+   "max_ticks_per_s": 4589.5951897915575,
+   "rounds": 47,
+   "missed": 5,
+   "src": "client"
+  }
+ },
+ "pb_noack@50": {
+  "capped": {
+   "ticks_per_s": 9.998039478414762,
+   "jitter_sd_ms": 1.2566861115805206,
+   "p99_tick_ms": 103.05093977600336,
+   "late_pct": 0.0,
+   "input_avg_ms": 62.584493887024344,
+   "input_p95_ms": 95.12671659467742,
+   "missed": 13
+  },
+  "uncapped": {
+   "max_ticks_per_s": 2557.5839432011767,
+   "rounds": 63,
+   "missed": 5,
+   "src": "client"
+  }
+ }
+}

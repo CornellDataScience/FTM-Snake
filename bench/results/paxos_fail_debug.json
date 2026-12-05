@@ -1,0 +1,124 @@
+{
+ "paxos_fail": [
+  {
+   "gap_ms": 511.76625001244247,
+   "resume_at": 1917685.754769416,
+   "last_before": 1917685.243003166,
+   "first_msg_ms": 426.0798750910908,
+   "cells_moved": 1,
+   "detect_to_resume_ms": 426.0798750910908
+  },
+  {
+   "gap_ms": 598.6007500905544,
+   "resume_at": 1917699.176765958,
+   "last_before": 1917698.578165208,
+   "first_msg_ms": 580.8530831709504,
+   "cells_moved": 1,
+   "detect_to_resume_ms": 580.8530831709504
+  },
+  {
+   "gap_ms": 688.1726668216288,
+   "resume_at": 1917704.269436875,
+   "last_before": 1917703.581264208,
+   "first_msg_ms": 646.0059168748558,
+   "cells_moved": 1,
+   "detect_to_resume_ms": 646.0059168748558
+  },
+  {
+   "gap_ms": 699.6151669882238,
+   "resume_at": 1917718.314057583,
+   "last_before": 1917717.614442416,
+   "first_msg_ms": 650.2302919980139,
+   "cells_moved": 1,
+   "detect_to_resume_ms": 650.2302919980139
+  },
+  {
+   "gap_ms": 628.3009159378707,
+   "resume_at": 1917725.450981291,
+   "last_before": 1917724.822680375,
+   "first_msg_ms": 559.1940830927342,
+   "cells_moved": 1,
+   "detect_to_resume_ms": 559.1940830927342
+  },
+  {
+   "gap_ms": 513.4482921566814,
+   "resume_at": 1917736.5471465,
+   "last_before": 1917736.033698208,
+   "first_msg_ms": 503.2582920975983,
+   "cells_moved": 1,
+   "detect_to_resume_ms": 503.2582920975983
+  },
+  {
+   "gap_ms": 601.3276660814881,
+   "resume_at": 1917748.440491541,
+   "last_before": 1917747.839163875,
+   "first_msg_ms": 554.0685830637813,
+   "cells_moved": 1,
+   "detect_to_resume_ms": 554.0685830637813
+  },
+  {
+   "gap_ms": 600.588833913207,
+   "resume_at": 1917756.37344925,
+   "last_before": 1917755.772860416,
+   "first_msg_ms": 556.4077089074999,
+   "cells_moved": 1,
+   "detect_to_resume_ms": 556.4077089074999
+  },
+  {
+   "gap_ms": 802.3920420091599,
+   "resume_at": 1917769.179514833,
+   "last_before": 1917768.377122791,
+   "first_msg_ms": 783.2342919427902,
+   "cells_moved": 1,
+   "detect_to_resume_ms": 783.2342919427902
+  },
+  {
+   "gap_ms": 584.1129580512643,
+   "resume_at": 1917775.079440583,
+   "last_before": 1917774.495327625,
+   "first_msg_ms": 516.6487500537187,
+   "cells_moved": 1,
+   "detect_to_resume_ms": 516.6487500537187
+  },
+  {
+   "gap_ms": 786.1293340101838,
+   "resume_at": 1917782.1984575,
+   "last_before": 1917781.412328166,
+   "first_msg_ms": 689.2139168921858,
+   "cells_moved": 1,
+   "detect_to_resume_ms": 689.2139168921858
+  },
+  {
+   "gap_ms": 608.7894579395652,
+   "resume_at": 1917797.826892583,
+   "last_before": 1917797.218103125,
+   "first_msg_ms": 548.0887920130044,
+   "cells_moved": 1,
+   "detect_to_resume_ms": 548.0887920130044
+  },
+  {
+   "gap_ms": 711.5631671622396,
+   "resume_at": 1917814.288543458,
+   "last_before": 1917813.576980291,
+   "first_msg_ms": 664.966625161469,
+   "cells_moved": 1,
+   "detect_to_resume_ms": 664.966625161469
+  },
+  {
+   "gap_ms": 590.3233750723302,
+   "resume_at": 1917851.174798916,
+   "last_before": 1917850.584475541,
+   "first_msg_ms": 547.0962910912931,
+   "cells_moved": 1,
+   "detect_to_resume_ms": 547.0962910912931
+  },
+  {
+   "gap_ms": 492.89187509566545,
+   "resume_at": 1917858.278790375,
+   "last_before": 1917857.7858985,
+   "first_msg_ms": 456.5231669694185,
+   "cells_moved": 1,
+   "detect_to_resume_ms": 456.5231669694185
+  }
+ ]
+}

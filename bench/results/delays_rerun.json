@@ -1,0 +1,70 @@
+{
+ "paxos5@0": {
+  "max_ticks_per_s": 490.0,
+  "rounds": 146,
+  "note": "per simulated second"
+ },
+ "pb_ack@0": {
+  "max_ticks_per_s": 3353.511248663795,
+  "rounds": 110,
+  "missed": 0,
+  "src": "server"
+ },
+ "pb_noack@0": {
+  "max_ticks_per_s": 89900.62056606289,
+  "rounds": 62,
+  "missed": 0,
+  "src": "server"
+ },
+ "paxos5@5": {
+  "max_ticks_per_s": 98.98965007392805,
+  "rounds": 123,
+  "note": "per simulated second"
+ },
+ "pb_ack@5": {
+  "max_ticks_per_s": 78.96259907821091,
+  "rounds": 2,
+  "missed": 0,
+  "src": "server"
+ },
+ "pb_noack@5": {
+  "max_ticks_per_s": 97012.93191496047,
+  "rounds": 63,
+  "missed": 0,
+  "src": "server"
+ },
+ "paxos5@20": {
+  "max_ticks_per_s": 24.747474747474747,
+  "rounds": 135,
+  "note": "per simulated second"
+ },
+ "pb_ack@20": {
+  "max_ticks_per_s": 20.576520510381695,
+  "rounds": 1,
+  "missed": 0,
+  "src": "server"
+ },
+ "pb_noack@20": {
+  "max_ticks_per_s": 132797.8965963478,
+  "rounds": 66,
+  "missed": 0,
+  "src": "server"
+ },
+ "paxos5@50": {
+  "max_ticks_per_s": 9.898989898989898,
+  "rounds": 126,
+  "note": "per simulated second"
+ },
+ "pb_ack@50": {
+  "max_ticks_per_s": 131543.62416107382,
+  "rounds": 53,
+  "missed": 5,
+  "src": "server"
+ },
+ "pb_noack@50": {
+  "max_ticks_per_s": 114598.60788863109,
+  "rounds": 63,
+  "missed": 5,
+  "src": "server"
+ }
+}

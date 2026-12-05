@@ -1,0 +1,58 @@
+diff --color -ruN a/src/server/pb/node.rs b/src/server/pb/node.rs
+--- a/src/server/pb/node.rs	2026-12-05 12:16:45
++++ b/src/server/pb/node.rs	2026-12-05 14:30:48
+@@ -27,8 +27,11 @@
+ use super::replica::{ReplicaMessage, Replicator};
+ 
+ const MAX_NAME_LENGTH: usize = 20;
++static BENCH: std::sync::Mutex<(u64, Option<std::time::Instant>)> = std::sync::Mutex::new((0, None));
+ /// Same speed as `--NONE`: one cell every 100 ms.
+-const TICK: Duration = Duration::from_millis(100);
++fn tick_period() -> Duration {
++    if std::env::var_os("SNAKE_UNCAPPED").is_some() { Duration::from_micros(1) } else { Duration::from_millis(100) }
++}
+ /// Stop serving when the view server has not answered for this long. The view
+ /// server promotes the backup after 500 ms, so the old primary is already quiet.
+ pub(super) const LEASE: Duration = Duration::from_millis(300);
+@@ -109,7 +112,7 @@
+     serving: watch::Sender<bool>,
+ ) {
+     let mut node = Node::new(config, serving, Replicator::new());
+-    let mut ticker = interval(TICK);
++    let mut ticker = interval(tick_period());
+     // Skip missed deadlines instead of racing through a backlog of moves.
+     ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
+     let mut checks = interval(CHECK_EVERY);
+@@ -304,6 +307,9 @@
+     /// Move every snake once.
+     pub(super) fn tick(&mut self) {
+         let Some(round) = &mut self.round else { return };
++        let mut b = BENCH.lock().unwrap();
++        if b.1.is_none() { b.1 = Some(std::time::Instant::now()); }
++        b.0 += 1;
+         let status = round.tick();
+         let state = game_state(round, &self.players);
+         self.dirty = true;
+@@ -311,6 +317,9 @@
+             self.broadcast(ServerMessage::State { state });
+             return;
+         }
++        if let Some(t) = b.1.take() { println!("BENCH ticks={} secs={:.6}", b.0, t.elapsed().as_secs_f64()); }
++        b.0 = 0;
++        drop(b);
+         let winner_id = round.winner().map(str::to_string);
+         self.broadcast(ServerMessage::GameOver { winner_id, state });
+         self.round = None;
+diff --color -ruN a/src/server/pb/ping.rs b/src/server/pb/ping.rs
+--- a/src/server/pb/ping.rs	2026-12-05 12:16:45
++++ b/src/server/pb/ping.rs	2026-12-05 14:30:49
+@@ -99,6 +99,9 @@
+     stream: &tokio_tungstenite::WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>,
+     listening: SocketAddr,
+ ) -> String {
++    if let Ok(url) = std::env::var("SNAKE_ADVERTISE") {
++        return url;
++    }
+     let mut ip = listening.ip();
+     if ip.is_unspecified()
+         && let MaybeTlsStream::Plain(tcp) = stream.get_ref()

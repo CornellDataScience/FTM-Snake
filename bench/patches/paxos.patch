@@ -1,0 +1,99 @@
+diff --color -ruN a/src/consensus/cluster.rs b/src/consensus/cluster.rs
+--- a/src/consensus/cluster.rs	2026-12-03 20:01:29
++++ b/src/consensus/cluster.rs	2026-12-05 14:30:48
+@@ -32,7 +32,9 @@
+ /// How far simulated time advances per `step()`; the host calls it this often.
+ pub const STEP: Duration = Duration::from_millis(10);
+ /// Game speed matches the standalone server: one proposed tick per 100 ms.
+-const TICK_MS: u64 = 100;
++fn knob(name: &str, default: u64) -> u64 {
++    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
++}
+ const MIN_LATENCY_MS: u64 = 5;
+ const MAX_LATENCY_MS: u64 = 25;
+ /// Slots shown per node in the cluster view.
+@@ -120,7 +122,7 @@
+         let mut cluster = Self {
+             nodes,
+             now: 0,
+-            next_deadline: TICK_MS,
++            next_deadline: knob("SNAKE_TICK_MS", 100),
+             network: BTreeMap::new(),
+             sent: 0,
+             rng: StdRng::seed_from_u64(seed ^ 0x9e37_79b9_7f4a_7c15),
+@@ -200,7 +202,7 @@
+             self.fire_timers();
+             self.deliver_due();
+             if self.now >= self.next_deadline {
+-                self.next_deadline += TICK_MS;
++                self.next_deadline += knob("SNAKE_TICK_MS", 100);
+                 self.on_deadline();
+                 self.deliver_due();
+             }
+@@ -408,7 +410,7 @@
+         let latency = if from == to {
+             0
+         } else {
+-            self.rng.gen_range(MIN_LATENCY_MS..=MAX_LATENCY_MS)
++            self.rng.gen_range(knob("SNAKE_LAT_MIN", MIN_LATENCY_MS)..=knob("SNAKE_LAT_MAX", MAX_LATENCY_MS))
+         };
+         if from != to {
+             self.nodes[index].sent += 1;
+diff --color -ruN a/src/lobby/engine.rs b/src/lobby/engine.rs
+--- a/src/lobby/engine.rs	2026-12-05 11:58:02
++++ b/src/lobby/engine.rs	2026-12-05 14:30:48
+@@ -70,8 +70,17 @@
+     /// How often the lobby calls `advance`.
+     pub fn period(mode: Mode) -> Duration {
+         match mode {
++            Mode::Standalone if std::env::var_os("SNAKE_UNCAPPED").is_some() => Duration::from_micros(1),
+             Mode::Standalone => Duration::from_millis(100),
++            Mode::Paxos { .. } if std::env::var_os("SNAKE_UNCAPPED").is_some() => Duration::from_micros(1),
+             Mode::Paxos { .. } => cluster::STEP,
++        }
++    }
++
++    pub fn sim_ms(&self) -> Option<u64> {
++        match self {
++            Self::Standalone(_) => None,
++            Self::Paxos { cluster, .. } => Some(cluster.now_ms()),
+         }
+     }
+ 
+diff --color -ruN a/src/lobby/mod.rs b/src/lobby/mod.rs
+--- a/src/lobby/mod.rs	2026-12-05 11:58:02
++++ b/src/lobby/mod.rs	2026-12-05 14:50:52
+@@ -26,6 +26,7 @@
+ use snapshot::snapshot;
+ 
+ const MAX_NAME_LENGTH: usize = 20;
++static BENCH: std::sync::Mutex<(u64, Option<std::time::Instant>)> = std::sync::Mutex::new((0, None));
+ 
+ /// Messages waiting to be written to one client's socket.
+ pub type Outbox = mpsc::Sender<ServerMessage>;
+@@ -212,6 +213,11 @@
+     fn tick(&mut self) {
+         let Some(round) = &mut self.round else { return };
+         let advance = round.advance();
++        {
++            let mut b = BENCH.lock().unwrap();
++            if b.1.is_none() { b.1 = Some(std::time::Instant::now()); }
++            if advance.moved { b.0 += 1; }
++        }
+         for (player_id, message) in advance.private {
+             if let Some(player) = self.players.iter().find(|p| p.id == player_id) {
+                 player.notify(message);
+@@ -239,6 +245,13 @@
+     }
+ 
+     fn finish_round(&mut self, winner_id: Option<String>, state: crate::protocol::GameState) {
++        {
++            let mut b = BENCH.lock().unwrap();
++            let sim = self.round.as_ref().and_then(Engine::sim_ms).unwrap_or(0);
++            let exec = self.round.as_mut().and_then(Engine::cluster_view).map(|c| c.nodes.iter().map(|n| n.next_tick).max().unwrap_or(0)).unwrap_or(b.0);
++            if let Some(t) = b.1.take() { println!("BENCH ticks={} secs={:.6} sim_ms={}", exec, t.elapsed().as_secs_f64(), sim); }
++            b.0 = 0;
++        }
+         if let Some(cluster) = self.round.as_mut().and_then(Engine::cluster_view) {
+             self.broadcast(ServerMessage::Cluster { cluster });
+         }

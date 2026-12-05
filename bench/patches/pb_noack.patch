@@ -1,0 +1,203 @@
+diff --color -ruN a/src/server/pb/node.rs b/src/server/pb/node.rs
+--- a/src/server/pb/node.rs	2026-12-05 12:16:45
++++ b/src/server/pb/node.rs	2026-12-05 14:31:03
+@@ -27,8 +27,11 @@
+ use super::replica::{ReplicaMessage, Replicator};
+ 
+ const MAX_NAME_LENGTH: usize = 20;
++static BENCH: std::sync::Mutex<(u64, Option<std::time::Instant>)> = std::sync::Mutex::new((0, None));
+ /// Same speed as `--NONE`: one cell every 100 ms.
+-const TICK: Duration = Duration::from_millis(100);
++fn tick_period() -> Duration {
++    if std::env::var_os("SNAKE_UNCAPPED").is_some() { Duration::from_micros(1) } else { Duration::from_millis(100) }
++}
+ /// Stop serving when the view server has not answered for this long. The view
+ /// server promotes the backup after 500 ms, so the old primary is already quiet.
+ pub(super) const LEASE: Duration = Duration::from_millis(300);
+@@ -109,7 +112,7 @@
+     serving: watch::Sender<bool>,
+ ) {
+     let mut node = Node::new(config, serving, Replicator::new());
+-    let mut ticker = interval(TICK);
++    let mut ticker = interval(tick_period());
+     // Skip missed deadlines instead of racing through a backlog of moves.
+     ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
+     let mut checks = interval(CHECK_EVERY);
+@@ -304,6 +307,9 @@
+     /// Move every snake once.
+     pub(super) fn tick(&mut self) {
+         let Some(round) = &mut self.round else { return };
++        let mut b = BENCH.lock().unwrap();
++        if b.1.is_none() { b.1 = Some(std::time::Instant::now()); }
++        b.0 += 1;
+         let status = round.tick();
+         let state = game_state(round, &self.players);
+         self.dirty = true;
+@@ -311,6 +317,9 @@
+             self.broadcast(ServerMessage::State { state });
+             return;
+         }
++        if let Some(t) = b.1.take() { println!("BENCH ticks={} secs={:.6}", b.0, t.elapsed().as_secs_f64()); }
++        b.0 = 0;
++        drop(b);
+         let winner_id = round.winner().map(str::to_string);
+         self.broadcast(ServerMessage::GameOver { winner_id, state });
+         self.round = None;
+diff --color -ruN a/src/server/pb/ping.rs b/src/server/pb/ping.rs
+--- a/src/server/pb/ping.rs	2026-12-05 12:16:45
++++ b/src/server/pb/ping.rs	2026-12-05 14:31:03
+@@ -99,6 +99,9 @@
+     stream: &tokio_tungstenite::WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>,
+     listening: SocketAddr,
+ ) -> String {
++    if let Ok(url) = std::env::var("SNAKE_ADVERTISE") {
++        return url;
++    }
+     let mut ip = listening.ip();
+     if ip.is_unspecified()
+         && let MaybeTlsStream::Plain(tcp) = stream.get_ref()
+diff --color -ruN a/src/server/pb/replica.rs b/src/server/pb/replica.rs
+--- a/src/server/pb/replica.rs	2026-12-05 12:16:45
++++ b/src/server/pb/replica.rs	2026-12-05 14:31:04
+@@ -49,26 +49,19 @@
+ 
+ type Link = WebSocketStream<MaybeTlsStream<TcpStream>>;
+ 
+-/// The primary's connection to its backup.
++/// The primary's connection to its backup. NO-ACK VARIANT: the primary hands
++/// the newest snapshot to a background task and never waits for the ack.
+ pub(super) struct Replicator {
+-    /// The backup's `/pb` address from the latest view, if there is a backup.
+     target: Option<String>,
+-    link: Option<Link>,
+-    /// While set, snapshots are not sent: the backup missed an ack recently.
+-    retry_at: Option<Instant>,
++    /// Newest snapshot for the background sender; older unsent ones are skipped.
++    tx: Option<tokio::sync::watch::Sender<Option<Handoff>>>,
+ }
+ 
+ impl Replicator {
+     pub(super) fn new() -> Self {
+-        Self {
+-            target: None,
+-            link: None,
+-            retry_at: None,
+-        }
++        Self { target: None, tx: None }
+     }
+ 
+-    /// Follows the backup named by the view. Returns true when a new backup
+-    /// appeared, so the caller sends the whole match before the next step.
+     pub(super) fn set_backup(&mut self, player_url: Option<&str>) -> bool {
+         let target = player_url.map(|url| format!("{}/pb", url.trim_end_matches('/')));
+         if target == self.target {
+@@ -77,59 +70,66 @@
+         if let Some(target) = &target {
+             println!("backup is now {target}");
+         }
+-        self.target = target;
+-        self.link = None;
+-        self.retry_at = None;
++        self.target = target.clone();
++        // Dropping the old sender ends the old background task.
++        self.tx = target.map(|target| {
++            let (tx, rx) = tokio::sync::watch::channel(None);
++            tokio::spawn(background_sender(target, rx));
++            tx
++        });
+         self.target.is_some()
+     }
+ 
+-    /// Returns true once the backup has acknowledged `handoff`, or right away
+-    /// when there is no backup. Returns false if the backup missed it.
++    /// Returns at once: the backup is updated in the background.
+     pub(super) async fn replicate(&mut self, handoff: &Handoff) -> bool {
+-        let Some(target) = self.target.clone() else {
+-            return true;
+-        };
+-        if self.retry_at.is_some_and(|at| Instant::now() < at) {
+-            return false;
++        if let Some(tx) = &self.tx {
++            tx.send_replace(Some(handoff.clone()));
+         }
++        true
++    }
++}
++
++async fn background_sender(
++    target: String,
++    mut rx: tokio::sync::watch::Receiver<Option<Handoff>>,
++) {
++    let mut link: Option<Link> = None;
++    while rx.changed().await.is_ok() {
++        let Some(handoff) = rx.borrow_and_update().clone() else { continue };
+         let deadline = Instant::now() + ACK_TIMEOUT;
+-        match timeout_at(deadline, self.send_until_acked(&target, handoff)).await {
+-            Ok(Ok(())) => {
+-                self.retry_at = None;
+-                true
+-            }
+-            Ok(Err(error)) => self.missed(&target, &error),
+-            Err(_) => self.missed(&target, "no ack in 200 ms"),
++        match timeout_at(deadline, send_until_acked(&mut link, &target, &handoff)).await {
++            Ok(Ok(())) => {}
++            Ok(Err(error)) => missed(&mut link, &target, &error).await,
++            Err(_) => missed(&mut link, &target, "no ack in 200 ms").await,
+         }
+     }
++}
+ 
+-    fn missed(&mut self, target: &str, why: &str) -> bool {
+-        println!("backup {target} missed snapshot ({why}); continuing without it for 1 s");
+-        self.link = None;
+-        self.retry_at = Some(Instant::now() + RETRY_AFTER);
+-        false
+-    }
++async fn missed(link: &mut Option<Link>, target: &str, why: &str) {
++    println!("backup {target} missed snapshot ({why}); continuing without it for 1 s");
++    *link = None;
++    sleep(RETRY_AFTER).await;
++}
+ 
+-    async fn send_until_acked(&mut self, target: &str, handoff: &Handoff) -> Result<(), String> {
+-        let snapshot = ReplicaMessage::Snapshot {
+-            handoff: handoff.clone(),
+-        };
+-        let text = serde_json::to_string(&snapshot).expect("snapshots always serialize");
+-        loop {
+-            if self.link.is_none() {
+-                let (link, _) = connect_async(target)
+-                    .await
+-                    .map_err(|error| error.to_string())?;
+-                self.link = Some(link);
+-            }
+-            let link = self.link.as_mut().expect("connected above");
+-            link.send(tungstenite::Message::text(text.clone()))
+-                .await
+-                .map_err(|error| error.to_string())?;
+-            match read_reply(link, handoff).await? {
+-                Reply::Acked => return Ok(()),
+-                Reply::Ignored => sleep(RESEND_AFTER).await,
+-            }
++async fn send_until_acked(
++    link: &mut Option<Link>,
++    target: &str,
++    handoff: &Handoff,
++) -> Result<(), String> {
++    let snapshot = ReplicaMessage::Snapshot { handoff: handoff.clone() };
++    let text = serde_json::to_string(&snapshot).expect("snapshots always serialize");
++    loop {
++        if link.is_none() {
++            let (l, _) = connect_async(target).await.map_err(|error| error.to_string())?;
++            *link = Some(l);
++        }
++        let l = link.as_mut().expect("connected above");
++        l.send(tungstenite::Message::text(text.clone()))
++            .await
++            .map_err(|error| error.to_string())?;
++        match read_reply(l, handoff).await? {
++            Reply::Acked => return Ok(()),
++            Reply::Ignored => sleep(RESEND_AFTER).await,
+         }
+     }
+ }
