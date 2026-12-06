@@ -27,7 +27,7 @@ export function resolveServerUrl(address: string): string {
   return url.href;
 }
 
-const HEARTBEAT_INTERVAL_MS = 25;
+const HEARTBEAT_INTERVAL_MS = 100;
 
 export interface ConnectionHandlers {
   onOpen(): void;

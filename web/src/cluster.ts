@@ -23,6 +23,8 @@ const motionToggle = $<HTMLButtonElement>("motion-toggle");
 
 /** How long a message takes to cross the ring on screen (slowed down for viewing). */
 const PULSE_MS = 650;
+/** Never spread one update's messages over more than this. */
+const MAX_SPREAD_MS = 400;
 const FEED_LENGTH = 8;
 /** Give up on "Destroying…" if the server never confirms. */
 const PENDING_MS = 1500;
@@ -79,6 +81,8 @@ let computers = new Map<number, Computer>();
 let positions = new Map<number, [number, number]>();
 let pulses: Pulse[] = [];
 let latest: ClusterState | null = null;
+/** Simulated time of the previous update, to spread its messages over the gap. */
+let latestTime: number | null = null;
 let saboteur = false;
 let destroyEnabled = false;
 let destroyLabel = "Destroy";
@@ -111,6 +115,7 @@ export function resetCluster(visible: boolean): void {
   panel.hidden = !visible;
   document.body.classList.toggle("with-cluster", visible);
   latest = null;
+  latestTime = null;
   lastLeader = null;
   pulses = [];
   pending = new Map();
@@ -155,10 +160,13 @@ export function showCluster(cluster: ClusterState): void {
   if (computers.size !== cluster.nodes.length) build(cluster);
   latest = cluster;
   const now = performance.now();
+  // Updates arrive every few hundred ms; spread each one's messages over the
+  // time it covers so they flow steadily instead of in bursts.
+  const spread = Math.min(MAX_SPREAD_MS, Math.max(100, cluster.time_ms - (latestTime ?? cluster.time_ms - 100)));
+  latestTime = cluster.time_ms;
   if (!paused && !reducedMotion.matches) {
-    // Spread one update's messages over its 100 ms window so they don't move in lockstep.
     cluster.traffic.forEach((t, i) => {
-      pulses.push({ ...t, start: now + (i / Math.max(1, cluster.traffic.length)) * 100 });
+      pulses.push({ ...t, start: now + (i / Math.max(1, cluster.traffic.length)) * spread });
     });
   }
   updateHealth(cluster);
@@ -392,8 +400,9 @@ function draw(now = performance.now()): void {
   if (!ctx) return;
   const dpr = window.devicePixelRatio || 1;
   const { clientWidth: w, clientHeight: h } = canvas;
-  canvas.width = w * dpr;
-  canvas.height = h * dpr;
+  // Resizing the backing store every frame is costly; only do it on a real change.
+  if (canvas.width !== Math.round(w * dpr)) canvas.width = Math.round(w * dpr);
+  if (canvas.height !== Math.round(h * dpr)) canvas.height = Math.round(h * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   if (!latest) return;

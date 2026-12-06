@@ -1,6 +1,7 @@
 import { DEFAULT_SERVER_URL, resolveServerUrl, ServerConnection } from "./connection";
 import type { ClusterState, Direction, GameState, LobbyPlayer, QuorumLoss, ServerMessage } from "./protocol";
-import { EMPTY_BOARD, drawGame, playerColor } from "./render";
+import { Playout } from "./playout";
+import { EMPTY_BOARD, drawGame, heading, playerColor, snakePath } from "./render";
 import {
   addNotice,
   onDestroyRequest,
@@ -46,9 +47,28 @@ const KEY_DIRECTIONS: Record<string, Direction> = {
   d: "right",
 };
 
+const OPPOSITE: Record<Direction, Direction> = { up: "down", down: "up", left: "right", right: "left" };
+/** Turns pressed ahead of the server: at most this many wait their turn. */
+const MAX_QUEUED_TURNS = 2;
+/** Give up on a turn the server never applied (it may have been refused). */
+const TURN_CONFIRM_STATES = 3;
+const FACING_HINT_MS = 1000;
+
 let connection: ServerConnection | null = null;
 let playerId: string | null = null;
+/** The newest state from the server; the board shows `playout`, a little behind it. */
 let state: GameState = EMPTY_BOARD;
+const playout = new Playout(EMPTY_BOARD);
+/** Something other than the playout changed (labels, size); draw the next frame. */
+let dirty = true;
+/**
+ * The server accepts one turn per tick, so pressed turns queue here and go out
+ * one at a time, each after the server shows the previous one.
+ */
+let queuedTurns: Direction[] = [];
+let sentTurn: { direction: Direction; states: number } | null = null;
+/** Turns pressed but not yet on the board: your snake's eyes look the first one's way. */
+let facingHints: { direction: Direction; at: number }[] = [];
 /** Whether the server lists this player as ready. */
 let ready = false;
 let inRound = false;
@@ -101,10 +121,57 @@ window.addEventListener("keydown", (event) => {
   const direction = KEY_DIRECTIONS[event.key];
   if (!connection || !direction || !inRound) return;
   event.preventDefault();
-  connection.send({ type: "direction", direction });
+  pressTurn(direction);
 });
 
 window.addEventListener("resize", () => redraw());
+
+/** Queues a turn, judged against the last turn already pressed (no reversing). */
+function pressTurn(direction: Direction): void {
+  const me = state.snakes.find((snake) => snake.id === playerId);
+  if (!me?.alive) return;
+  const before = queuedTurns.at(-1) ?? sentTurn?.direction ?? heading(me.segments);
+  if (before && (direction === before || direction === OPPOSITE[before])) return;
+  if (queuedTurns.length >= MAX_QUEUED_TURNS) return;
+  queuedTurns.push(direction);
+  facingHints.push({ direction, at: performance.now() });
+  sendNextTurn();
+}
+
+function sendNextTurn(): void {
+  if (sentTurn || !connection) return;
+  const direction = queuedTurns.shift();
+  if (!direction) return;
+  connection.send({ type: "direction", direction });
+  sentTurn = { direction, states: 0 };
+}
+
+/** A new state shows whether the sent turn was applied; then the next one may go. */
+function confirmTurn(next: GameState): void {
+  if (!sentTurn) return;
+  const me = next.snakes.find((snake) => snake.id === playerId);
+  if (!me?.alive) return clearTurns();
+  if (heading(me.segments) === sentTurn.direction || ++sentTurn.states >= TURN_CONFIRM_STATES) {
+    sentTurn = null;
+    sendNextTurn();
+  }
+}
+
+function clearTurns(): void {
+  queuedTurns = [];
+  sentTurn = null;
+  facingHints = [];
+}
+
+/** Your next pressed turn, until the board catches up with it. */
+function facing(shown: GameState, now: number): Direction | null {
+  const me = shown.snakes.find((snake) => snake.id === playerId);
+  const moving = me ? heading(me.segments) : null;
+  while (facingHints.length > 0 && (facingHints[0].direction === moving || now - facingHints[0].at > FACING_HINT_MS)) {
+    facingHints.shift();
+  }
+  return facingHints[0]?.direction ?? null;
+}
 
 function handleMessage(message: ServerMessage): void {
   switch (message.type) {
@@ -116,9 +183,11 @@ function handleMessage(message: ServerMessage): void {
       showLobby(message.players);
       break;
     case "state": {
+      // The first state of a round is its starting board: show it at once.
+      const starting = !inRound;
       if (!inRound && !countingDown) setRoundActive(true);
       inRound = true;
-      showState(message.state);
+      receiveState(message.state, starting);
       // Eliminated players can watch until the whole round finishes.
       overlay.hidden = true;
       break;
@@ -131,16 +200,23 @@ function handleMessage(message: ServerMessage): void {
       endCountdown();
       frozen.hidden = true;
       setRoundActive(false);
-      showState(message.state);
-      if (message.quorum_lost) {
-        setStatus("Round stopped: too many computers went down");
-        showOverlay("Round stopped", true, quorumLostText(message.quorum_lost));
-        break;
-      }
-      const winner = state.snakes.find((snake) => snake.id === message.winner_id);
-      const result = !winner ? "Draw!" : winner.id === playerId ? "You win!" : `${winner.name} wins!`;
-      setStatus(result);
-      showOverlay(result, true);
+      clearTurns();
+      state = message.state;
+      const { quorum_lost: quorumLost, winner_id: winnerId } = message;
+      const final = message.state;
+      // Announce the result when the board reaches the final move, not before.
+      playout.push(final, performance.now(), () => {
+        showScore(final);
+        if (quorumLost) {
+          setStatus("Round stopped: too many computers went down");
+          showOverlay("Round stopped", true, quorumLostText(quorumLost));
+          return;
+        }
+        const winner = final.snakes.find((snake) => snake.id === winnerId);
+        const result = !winner ? "Draw!" : winner.id === playerId ? "You win!" : `${winner.name} wins!`;
+        setStatus(result);
+        showOverlay(result, true);
+      });
       break;
     }
     case "error":
@@ -165,21 +241,61 @@ function handleMessage(message: ServerMessage): void {
   }
 }
 
-function showState(next: GameState): void {
+function receiveState(next: GameState, starting: boolean): void {
   state = next;
-  const me = state.snakes.find((snake) => snake.id === playerId);
-  const alive = state.snakes.filter((snake) => snake.alive).length;
+  confirmTurn(next);
+  if (starting) {
+    playout.reset(next, performance.now());
+    showScore(next);
+    redraw();
+  } else {
+    // Score and status change when the board shows this move.
+    playout.push(next, performance.now(), () => showScore(next));
+  }
+}
+
+function showScore(shown: GameState): void {
+  const me = shown.snakes.find((snake) => snake.id === playerId);
+  const alive = shown.snakes.filter((snake) => snake.alive).length;
   score.textContent = String(me?.score ?? 0);
   if (!countingDown) {
-    const status = `${alive}/${state.snakes.length} alive · ${state.width} × ${state.height} board`;
+    const status = `${alive}/${shown.snakes.length} alive · ${shown.width} × ${shown.height} board`;
     setStatus(me && !me.alive ? `${status} · Eliminated — watching` : status);
   }
-  redraw();
 }
 
 function redraw(): void {
-  drawGame(canvas, state, playerId, { labels: countingDown });
+  dirty = true;
 }
+
+/** Opt-in (`?debug`): your head's drawn position every frame, for measuring smoothness. */
+const debugFrames: { now: number; head: [number, number] | null; delayMs: number; queued: number }[] | null =
+  new URLSearchParams(window.location.search).has("debug") ? [] : null;
+if (debugFrames) Object.assign(window, { snakeDebug: { frames: debugFrames, playout } });
+
+let drawn: { from: GameState; to: GameState; t: number; facing: Direction | null } | null = null;
+
+/** Every display frame: advance the playout and draw only when something moved. */
+function animate(now: number): void {
+  requestAnimationFrame(animate);
+  if (gameView.hidden) return;
+  const view = playout.frame(now);
+  const look = facing(view.to, now);
+  if (debugFrames) {
+    const me = view.to.snakes.find((snake) => snake.id === playerId);
+    const prev = view.from.snakes.find((snake) => snake.id === playerId);
+    const head = me?.alive ? snakePath(prev?.segments, me.segments, view.t)[0] : null;
+    const { delayMs, queued } = playout.stats();
+    debugFrames.push({ now, head, delayMs, queued });
+    if (debugFrames.length > 4000) debugFrames.shift();
+  }
+  const same = drawn && drawn.from === view.from && drawn.to === view.to && drawn.t === view.t && drawn.facing === look;
+  if (same && !dirty) return;
+  drawGame(canvas, view, playerId, { labels: countingDown, facing: look });
+  drawn = { ...view, facing: look };
+  dirty = false;
+}
+requestAnimationFrame(animate);
 
 /**
  * The status line is a polite live region. Only touch it when the text
@@ -292,6 +408,8 @@ function showGame(inGame: boolean): void {
   gameView.hidden = !inGame;
   playerId = null;
   state = EMPTY_BOARD;
+  playout.reset(EMPTY_BOARD);
+  clearTurns();
   inRound = false;
   ready = false;
   endCountdown();
