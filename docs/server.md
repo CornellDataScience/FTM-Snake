@@ -57,8 +57,8 @@ broadcasts a full `state`, or `game_over` if the round ended. Missed clock deadl
 are skipped to avoid a burst of catch-up moves. Optional direction sequences are
 accepted but ignored in NONE; it does not emit `input_applied` receipts.
 
-Browser heartbeats arrive every 25 ms. A joined connection with no heartbeat for
-1 second is disconnected; other traffic does not reset that deadline. Heartbeats
+Browser heartbeats arrive every 100 ms. A joined connection with no heartbeat for
+4 seconds is disconnected; other traffic does not reset that deadline. Heartbeats
 never advance the game. During a round, a disconnected player's snake keeps its
 last direction. After the round, disconnected players are removed and readiness
 is cleared for everyone else.
@@ -87,7 +87,7 @@ The browser protocol includes reserved message types for future features;
 
 On top of the standalone messages, `--PAXOS` sends:
 
-- `cluster` (ten times a second, and right after a computer is destroyed): each
+- `cluster` (every 300 ms, and right after a computer is destroyed): each
   computer's role, ballot, progress, votes and log window, plus the peer messages
   sent since the previous update.
 - `role` at the start of each round: `{ saboteur: true }` for players who may

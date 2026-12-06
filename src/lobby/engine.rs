@@ -26,8 +26,10 @@ pub enum Mode {
 const QUORUM_GRACE_MS: u64 = 3_000;
 /// `--PAXOS` rounds show every snake's start for this long before moving.
 const PAXOS_COUNTDOWN: Duration = Duration::from_secs(3);
-/// Cluster views go out every this many cluster steps (100 ms).
-const VIEW_EVERY_STEPS: u64 = 10;
+/// Cluster views go out every this many cluster steps (300 ms, every third
+/// game tick). Each view is ~5 KB, far larger than a game state, so sending
+/// fewer keeps the socket free for moves. Traffic accumulates between views.
+const VIEW_EVERY_STEPS: u64 = 30;
 
 pub(super) enum Engine {
     Standalone(Round),

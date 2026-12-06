@@ -33,8 +33,11 @@ use crate::{
 pub const STEP: Duration = Duration::from_millis(10);
 /// Game speed matches the standalone server: one proposed tick per 100 ms.
 const TICK_MS: u64 = 100;
-const MIN_LATENCY_MS: u64 = 5;
-const MAX_LATENCY_MS: u64 = 25;
+/// Simulated one-way network delay between computers. Lower means moves are
+/// decided sooner after each deadline (less input lag); the browser animation
+/// is slowed down separately, so it stays readable.
+const MIN_LATENCY_MS: u64 = 2;
+const MAX_LATENCY_MS: u64 = 8;
 /// Slots shown per node in the cluster view.
 const LOG_WINDOW: u64 = 16;
 pub const MAX_NODES: usize = 9;

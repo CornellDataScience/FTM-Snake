@@ -239,8 +239,8 @@ The standalone server runs **10 simulation ticks per second**, moving snakes
 once and broadcasting a full snapshot afterward. The optional direction
 `sequence` and `input_applied` receipt are reserved for future replicated modes;
 `--NONE` ignores sequences and does not send consensus receipts. Browsers send
-`{"type":"heartbeat"}` every 25 ms (about 40 per second). Rust marks a joined
-player disconnected after 1 second without a heartbeat, using a deadline that
+`{"type":"heartbeat"}` every 100 ms (10 per second). Rust marks a joined
+player disconnected after 4 seconds without a heartbeat, using a deadline that
 resets on each heartbeat. Direction messages do not reset it. Browser timers
 may slow down in background tabs or when the device sleeps, so keep the game
 visible while playing.
@@ -254,7 +254,7 @@ cargo run --bin server -- --PAXOS --nodes 5 --saboteurs 1
 The lobby works as in `--NONE`. When a round starts, the server builds a fresh
 cluster of `--nodes` simulated computers. Each has its own acceptor, replica and
 timers, and they share nothing: they talk only through a simulated network with
-5–25 ms latency per message. Browser inputs go to every live computer. The leader
+2–8 ms latency per message. Browser inputs go to every live computer. The leader
 batches them into one proposed game tick every 100 ms, and the board shows the
 replica of the most advanced live computer. See [the consensus guide](docs/consensus.md).
 

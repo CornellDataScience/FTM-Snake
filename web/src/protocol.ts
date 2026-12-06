@@ -94,7 +94,7 @@ export interface Traffic {
   kind: MessageKind;
 }
 
-/** `--PAXOS` only: every simulated computer, sent ten times a second. */
+/** `--PAXOS` only: every simulated computer, sent about three times a second. */
 export interface ClusterState {
   time_ms: number;
   majority: number;

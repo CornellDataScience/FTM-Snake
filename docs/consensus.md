@@ -182,8 +182,8 @@ has executed them, not merely a majority. No log entries are discarded here.
 Before implementing GC, define how complete histories, catch-up, replica state
 and request deduplication interact with that boundary.
 
-These peer heartbeats are independent of the browser's 25 ms heartbeat and
-1 second disconnect timeout. Suspecting a peer must not directly kill a snake.
+These peer heartbeats are independent of the browser's 100 ms heartbeat and
+4 second disconnect timeout. Suspecting a peer must not directly kill a snake.
 `TickSession` owns no clock; the cluster host calls `on_deadline` on the Active
 leader every 100 ms of simulated time.
 
@@ -192,7 +192,7 @@ leader every 100 ms of simulated time.
 `Cluster` is the host described above, once per node. Each node owns a
 `TickSession<PaxosServer>` with its own `Replica`, a timer list and message
 counters. The host executes effects: `Send` goes onto a simulated network with
-5–25 ms random latency (a node's messages to itself are delivered immediately),
+2–8 ms random latency (a node's messages to itself are delivered immediately),
 `Schedule` adds a timer, and `Decision` goes to `TickSession::on_decision`.
 `Phase1Complete` calls `session.begin_recovery()`, `begin_recovery(&plan)` and
 `repropose` for each planned slot. After each execution the host reports

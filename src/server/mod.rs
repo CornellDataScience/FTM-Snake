@@ -6,7 +6,7 @@ mod options;
 
 pub use options::{ServerMode, ServerOptions};
 
-use axum::{Router, routing::any};
+use axum::{Router, routing::any, serve::ListenerExt};
 use tokio::{net::TcpListener, sync::mpsc};
 
 use crate::{
@@ -31,7 +31,13 @@ async fn run_lobby(mode: Mode, config: GameConfig, address: &str) -> Result<(), 
     config.validate()?;
     let listener = TcpListener::bind(address)
         .await
-        .map_err(|error| format!("Cannot bind {address}: {error}"))?;
+        .map_err(|error| format!("Cannot bind {address}: {error}"))?
+        // Game messages are small and latency-sensitive: never wait to batch them.
+        .tap_io(|tcp| {
+            if let Err(error) = tcp.set_nodelay(true) {
+                eprintln!("Cannot set TCP_NODELAY: {error}");
+            }
+        });
     let (events, receiver) = mpsc::channel(EVENT_CAPACITY);
     let app = Router::new()
         .route("/", any(connection::upgrade))

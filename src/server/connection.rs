@@ -18,8 +18,9 @@ use crate::{
     protocol::{ClientMessage, ServerMessage},
 };
 
-/// Browser heartbeats arrive every 25 ms; only they extend this deadline.
-const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(1);
+/// Browser heartbeats arrive every 100 ms; only they extend this deadline.
+/// Generous enough to ride out a throttled background tab or a brief network stall.
+const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(4);
 const OUTBOX_CAPACITY: usize = 64;
 type GameHandle = mpsc::Sender<Event>;
 
