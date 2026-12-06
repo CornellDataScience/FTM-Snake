@@ -99,6 +99,8 @@ export interface ClusterState {
   time_ms: number;
   majority: number;
   has_quorum: boolean;
+  /** Without a majority: milliseconds until the server stops the round. */
+  stop_in_ms: number | null;
   /** The computer whose replica the board shows. */
   view_node: number;
   /** Slot number of every node's `log[0]`. */
@@ -125,8 +127,20 @@ export type ServerMessage =
       type: "game_over";
       winner_id: string | null;
       state: GameState;
+      /** `--PAXOS` only: the round stopped because too many computers went down. */
+      quorum_lost?: QuorumLoss;
     }
   | { type: "error"; message: string }
   | { type: "cluster"; cluster: ClusterState }
   | { type: "role"; saboteur: boolean }
-  | { type: "notice"; message: string };
+  | { type: "notice"; message: string }
+  /** `--PAXOS` only: whole seconds until snakes move; `0` means "go". */
+  | { type: "countdown"; seconds: number };
+
+/** Fewer computers are alive than a majority needs, so no move can be decided. */
+export interface QuorumLoss {
+  alive: number;
+  total: number;
+  /** Computers needed to agree on a move. */
+  majority: number;
+}

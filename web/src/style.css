@@ -62,6 +62,27 @@ button:hover {
   background: #1a66e8;
 }
 
+/* Every control is at least 24 px, 44 px on touch screens (WCAG 2.5.8 / 2.5.5). */
+:root {
+  --target-size: 24px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
+:where(button, input, summary) {
+  min-block-size: var(--target-size);
+  min-inline-size: var(--target-size);
+}
+
+:where(button, summary):focus-visible {
+  outline: 3px solid #ffeb3b;
+  outline-offset: 2px;
+}
+
 .game {
   display: flex;
   flex-direction: column;
@@ -155,6 +176,85 @@ button:hover {
   margin: 0;
 }
 
+.overlay-text {
+  font-size: 1.4rem;
+  font-weight: 500;
+}
+
+.overlay-detail {
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+/* ---- Start countdown and frozen banner, over the board ---- */
+
+.countdown {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 16px;
+  /* The board stays visible: everyone finds their snake before it moves. */
+  pointer-events: none;
+}
+
+.countdown-number {
+  font-size: clamp(4rem, 18vmin, 9rem);
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  text-shadow:
+    0 0 6px rgb(0 0 0 / 60%),
+    0 4px 16px rgb(0 0 0 / 50%);
+}
+
+.countdown.go .countdown-number {
+  color: #ffeb3b;
+}
+
+.countdown-hint {
+  max-inline-size: 22em;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 60%);
+  font-size: 0.95rem;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.countdown.go .countdown-hint {
+  visibility: hidden;
+}
+
+.frozen {
+  position: absolute;
+  inset-inline: 12px;
+  inset-block-start: 12px;
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  border: 2px solid #ffcdd2;
+  background: #b71c1c;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 40%);
+}
+
+.frozen p {
+  margin: 0;
+}
+
+.frozen-text {
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.frozen-timer {
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .lobby {
   display: flex;
   flex-direction: column;
@@ -205,15 +305,15 @@ button:hover {
 .cluster {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  flex: 0 0 380px;
+  gap: 12px;
+  flex: 0 0 400px;
   block-size: min(90vh, 100%);
-  padding: 12px 16px;
+  padding: 14px 16px;
   overflow: auto;
   overscroll-behavior: contain;
   background: #4a752c;
   box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
-  font-size: 0.85rem;
+  font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -235,13 +335,14 @@ button:hover {
 
   .cluster {
     flex: none;
-    inline-size: min(480px, 100%);
+    inline-size: min(520px, 100%);
     block-size: auto;
   }
 }
 
 .cluster p,
-.cluster h2 {
+.cluster h2,
+.cluster h3 {
   margin: 0;
 }
 
@@ -253,8 +354,14 @@ button:hover {
 }
 
 .cluster-head h2 {
-  font-size: 1.1rem;
+  font-size: 1.15rem;
   font-weight: 500;
+}
+
+.cluster-intro {
+  line-height: 1.4;
+  opacity: 0.9;
+  text-wrap: pretty;
 }
 
 .small-button {
@@ -267,23 +374,74 @@ button:hover {
   background: rgb(255 255 255 / 25%);
 }
 
-.cluster-summary.warning {
-  color: #ffd54f;
+.saboteur {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #8e2a12;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* ---- Health meter: computers left versus the majority Paxos needs ---- */
+
+.health {
+  --level: #9ccc65;
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border-inline-start: 6px solid var(--level);
+  background: #2f4f1b;
+}
+
+.health[data-level="risk"] {
+  --level: #ffb300;
+}
+
+.health[data-level="frozen"] {
+  --level: #ff5252;
+  background: #5c1a12;
+}
+
+.health-title {
+  font-size: 1.05rem;
   font-weight: 500;
 }
 
-.saboteur {
-  padding: 8px 10px;
-  border-radius: 4px;
-  background: #8e2a12;
+.health-detail {
+  opacity: 0.9;
 }
 
-/* ---- Ring of computers ---- */
+.health[data-level="risk"] .health-detail,
+.health[data-level="frozen"] .health-detail {
+  font-weight: 500;
+  opacity: 1;
+}
+
+.health-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.health-dot {
+  inline-size: 16px;
+  block-size: 16px;
+  border-radius: 50%;
+  background: var(--level);
+}
+
+.health-dot[data-role="crashed"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px rgb(255 255 255 / 45%);
+}
+
+/* ---- Ring of computers (visual only; the list below is the real UI) ---- */
 
 .ring {
   position: relative;
   inline-size: 100%;
-  aspect-ratio: 1;
+  aspect-ratio: 16 / 9;
   flex: none;
   border-radius: 8px;
   background: #3d6324;
@@ -296,95 +454,174 @@ button:hover {
   block-size: 100%;
 }
 
-.node {
+.chip,
+.computer {
   --role: #e0e0e0;
-  position: absolute;
-  translate: -50% -50%;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  inline-size: 122px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  border-inline-start: 4px solid var(--role);
-  background: #2f4f1b;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 30%);
-  font-size: 0.7rem;
-  line-height: 1.25;
 }
 
-.node[data-role="leader"] {
+:is(.chip, .computer)[data-role="leader"] {
   --role: #ffd54f;
 }
 
-.node[data-role="recovering"] {
+:is(.chip, .computer)[data-role="recovering"] {
   --role: #ffb74d;
 }
 
-.node[data-role="candidate"] {
+:is(.chip, .computer)[data-role="candidate"] {
   --role: #b388ff;
 }
 
-.node[data-role="crashed"] {
+:is(.chip, .computer)[data-role="crashed"] {
   --role: #9e9e9e;
-  opacity: 0.55;
+}
+
+.chip {
+  position: absolute;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  inline-size: 48px;
+  block-size: 48px;
+  border-radius: 50%;
+  border: 3px solid var(--role);
+  background: #2f4f1b;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 35%);
+  line-height: 1;
+}
+
+.chip-id {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.chip-role {
+  position: absolute;
+  inset-block-start: -10px;
+  inset-inline-end: -8px;
+  min-inline-size: 20px;
+  padding: 2px 4px;
+  border-radius: 10px;
+  background: var(--role);
+  color: #1a1a1a;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.chip-role:empty {
+  display: none;
+}
+
+.chip[data-role="crashed"] {
   background: #3a3a3a;
+  opacity: 0.6;
 }
 
-.node.viewing {
+.chip.viewing {
   outline: 2px solid rgb(255 255 255 / 70%);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
-.node-top {
-  white-space: nowrap;
+/* ---- One row per computer, with a big Destroy button ---- */
+
+.computers {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.computer {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.78rem;
+  gap: 10px;
+  min-block-size: 56px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border-inline-start: 5px solid var(--role);
+  background: #2f4f1b;
 }
 
-.monitor {
-  inline-size: 14px;
-  block-size: 10px;
+.computer[data-role="crashed"] {
+  background: #343434;
+}
+
+.computer[data-role="crashed"] .computer-text {
+  opacity: 0.6;
+}
+
+.computer-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 50%;
   border: 2px solid var(--role);
-  border-radius: 2px;
-  box-shadow: 0 3px 0 -1px var(--role);
+  font-weight: 700;
 }
 
-.node[data-role="crashed"] .monitor {
-  background: linear-gradient(45deg, transparent 42%, #ff5252 42% 58%, transparent 58%);
+.computer-text {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-inline-size: 0;
 }
 
-.role {
-  color: var(--role);
-  font-weight: 500;
+.computer-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
 }
 
-.node-line {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.badge {
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--role);
+  color: #1a1a1a;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.shown {
+  font-size: 0.75rem;
+  opacity: 0.8;
+}
+
+.computer-what {
+  font-size: 0.85rem;
   opacity: 0.9;
+  overflow-wrap: break-word;
 }
 
 .destroy {
-  margin-block-start: 4px;
-  padding: 3px 6px;
-  font-size: 0.72rem;
-  background: #c62828;
+  flex: none;
+  min-block-size: 44px;
+  min-inline-size: 96px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: #d32f2f;
+  font-size: 0.95rem;
+  font-weight: 700;
 }
 
-.destroy:hover {
-  background: #e53935;
+.destroy:hover:not(:disabled) {
+  background: #f44336;
+}
+
+.destroy:active:not(:disabled) {
+  translate: 0 1px;
 }
 
 .destroy:disabled {
   cursor: not-allowed;
-  opacity: 0.5;
+  background: #6d4c41;
+  opacity: 0.7;
 }
 
-/* ---- Legends and log ---- */
+/* ---- Legends, advanced details and the event feed ---- */
 
 .legend {
   display: flex;
@@ -393,17 +630,41 @@ button:hover {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 0.75rem;
+  font-size: 0.8rem;
 }
 
 .legend li:not(.slot-key)::before {
   content: "";
   display: inline-block;
-  inline-size: 8px;
-  block-size: 8px;
+  inline-size: 9px;
+  block-size: 9px;
   margin-inline-end: 5px;
   border-radius: 50%;
   background: var(--c);
+}
+
+.advanced {
+  border-radius: 8px;
+  background: rgb(0 0 0 / 12%);
+}
+
+.advanced summary {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.advanced[open] summary {
+  border-block-end: 1px solid rgb(255 255 255 / 12%);
+}
+
+.slot-log {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
 }
 
 .slot-key {
@@ -414,12 +675,6 @@ button:hover {
 
 .slot-key .slot {
   inline-size: 12px;
-}
-
-.slot-log {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 
 .log-head {
@@ -474,14 +729,19 @@ button:hover {
   );
 }
 
+.feed-title {
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
 .feed {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 0.78rem;
+  font-size: 0.85rem;
 }
 
 .feed li {
-  padding-block: 3px;
+  padding-block: 4px;
   border-block-end: 1px solid rgb(255 255 255 / 10%);
 }

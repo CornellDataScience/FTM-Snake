@@ -47,10 +47,14 @@ pub enum ServerMessage {
     Lobby {
         players: Vec<LobbyPlayer>,
     }, // "lobby"
-    /// `winner_id` is `None` (JSON `null`) for a draw.
+    /// `winner_id` is `None` (JSON `null`) for a draw or a stopped round.
     GameOver {
         winner_id: Option<String>,
         state: GameState,
+        /// `--PAXOS` only: set when the round stopped because too many
+        /// computers were destroyed, rather than because snakes crashed.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        quorum_lost: Option<QuorumLoss>,
     }, // "game_over"
     Error {
         message: String,
@@ -67,6 +71,21 @@ pub enum ServerMessage {
     Notice {
         message: String,
     }, // "notice"
+    /// `--PAXOS` only: whole seconds until snakes start moving, sent at
+    /// round start and once a second after; `0` means "go".
+    Countdown {
+        seconds: u32,
+    }, // "countdown"
+}
+
+/// Why a `--PAXOS` round stopped early: fewer computers are alive than a
+/// majority needs, so no move can be decided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct QuorumLoss {
+    pub alive: usize,
+    pub total: usize,
+    /// Computers needed to agree on a move.
+    pub majority: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -105,6 +124,8 @@ pub struct ClusterState {
     pub majority: usize,
     /// Enough computers are alive to make progress.
     pub has_quorum: bool,
+    /// Without a majority: milliseconds until the round is stopped.
+    pub stop_in_ms: Option<u64>,
     /// The computer whose replica the board shows.
     pub view_node: u64,
     /// Slot number of every node's `log[0]`.

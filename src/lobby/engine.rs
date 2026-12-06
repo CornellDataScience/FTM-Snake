@@ -8,7 +8,7 @@ use crate::{
     consensus::cluster::{self, Cluster},
     game::Game,
     player::Direction,
-    protocol::{ClusterState, ServerMessage},
+    protocol::{ClusterState, QuorumLoss, ServerMessage},
     round::Round,
 };
 
@@ -24,6 +24,8 @@ pub enum Mode {
 
 /// Simulated time after quorum loss before the round is abandoned.
 const QUORUM_GRACE_MS: u64 = 3_000;
+/// `--PAXOS` rounds show every snake's start for this long before moving.
+const PAXOS_COUNTDOWN: Duration = Duration::from_secs(3);
 /// Cluster views go out every this many cluster steps (100 ms).
 const VIEW_EVERY_STEPS: u64 = 10;
 
@@ -45,8 +47,8 @@ pub(super) struct Advance {
     /// (player ID, message) pairs for one player only.
     pub private: Vec<(String, ServerMessage)>,
     pub cluster: Option<ClusterState>,
-    /// End the round now, without a winner, for this reason.
-    pub abort: Option<String>,
+    /// End the round now, without a winner: the cluster lost its majority.
+    pub abort: Option<QuorumLoss>,
 }
 
 impl Engine {
@@ -65,6 +67,14 @@ impl Engine {
                 log: ClusterLog::default(),
             },
         })
+    }
+
+    /// How long a new round waits, showing the starting board, before moving.
+    pub fn countdown(mode: Mode) -> Duration {
+        match mode {
+            Mode::Standalone => Duration::ZERO,
+            Mode::Paxos { .. } => PAXOS_COUNTDOWN,
+        }
     }
 
     /// How often the lobby calls `advance`.
@@ -107,9 +117,18 @@ impl Engine {
     pub fn destroy(&mut self, node_id: u64) -> Result<ClusterState, String> {
         match self {
             Self::Standalone(_) => Err("Only --PAXOS servers have computers to destroy".into()),
-            Self::Paxos { cluster, log, .. } => {
+            Self::Paxos {
+                cluster,
+                quorum_lost_at,
+                log,
+                ..
+            } => {
                 cluster.destroy(node_id)?;
-                let view = cluster.view();
+                if !cluster.has_quorum() {
+                    // The grace period starts now, not at the next step.
+                    quorum_lost_at.get_or_insert(cluster.now_ms());
+                }
+                let view = decorate(cluster.view(), *quorum_lost_at, cluster.now_ms());
                 log.observe(&view);
                 Ok(view)
             }
@@ -119,8 +138,13 @@ impl Engine {
     pub fn cluster_view(&mut self) -> Option<ClusterState> {
         match self {
             Self::Standalone(_) => None,
-            Self::Paxos { cluster, log, .. } => {
-                let view = cluster.view();
+            Self::Paxos {
+                cluster,
+                quorum_lost_at,
+                log,
+                ..
+            } => {
+                let view = decorate(cluster.view(), *quorum_lost_at, cluster.now_ms());
                 log.observe(&view);
                 Some(view)
             }
@@ -162,20 +186,18 @@ impl Engine {
                     None
                 } else {
                     let since = *quorum_lost_at.get_or_insert(now);
-                    (now - since >= QUORUM_GRACE_MS).then(|| {
-                        format!(
-                            "Paxos lost its majority: only {} of {} computers are alive, \
-                             so no tick can be decided",
-                            cluster.alive_count(),
-                            cluster.node_count()
-                        )
+                    (now - since >= QUORUM_GRACE_MS).then(|| QuorumLoss {
+                        alive: cluster.alive_count(),
+                        total: cluster.node_count(),
+                        majority: cluster.majority(),
                     })
                 };
+                let quorum_lost_at = *quorum_lost_at;
                 Advance {
                     moved: report.moved,
                     private,
                     cluster: (*steps % VIEW_EVERY_STEPS == 0).then(|| {
-                        let view = cluster.view();
+                        let view = decorate(cluster.view(), quorum_lost_at, now);
                         log.observe(&view);
                         view
                     }),
@@ -184,4 +206,11 @@ impl Engine {
             }
         }
     }
+}
+
+/// Adds what only the engine knows to a cluster view: how long until a round
+/// without a majority is stopped.
+fn decorate(mut view: ClusterState, quorum_lost_at: Option<u64>, now: u64) -> ClusterState {
+    view.stop_in_ms = quorum_lost_at.map(|since| QUORUM_GRACE_MS.saturating_sub(now - since));
+    view
 }

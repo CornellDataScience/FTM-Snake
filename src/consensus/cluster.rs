@@ -265,6 +265,8 @@ impl Cluster {
             time_ms: self.now,
             majority: self.majority(),
             has_quorum: self.has_quorum(),
+            // The lobby's engine knows the grace period; it fills this in.
+            stop_in_ms: None,
             view_node,
             log_start,
             nodes: self

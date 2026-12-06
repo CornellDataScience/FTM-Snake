@@ -1,7 +1,10 @@
 import type { ClientMessage, ServerMessage } from "./protocol";
 
-// Vite forwards /ws to Rust, so local, LAN, and tunnel clients share one origin.
+// A shared link can name the lobby (`?server=wss://...`), which static hosts
+// such as cornelldata.science/snake need. Otherwise Vite forwards /ws to Rust,
+// so local, LAN, and tunnel clients share one origin.
 export const DEFAULT_SERVER_URL =
+  new URLSearchParams(window.location.search).get("server") ??
   (import.meta.env.VITE_SERVER_URL as string | undefined) ??
   `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/ws`;
 

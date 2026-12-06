@@ -15,7 +15,7 @@ use crate::{
     config::GameConfig,
     game::Status,
     player::Direction,
-    protocol::{LobbyPlayer, ServerMessage},
+    protocol::{LobbyPlayer, QuorumLoss, ServerMessage},
 };
 
 mod cluster_log;
@@ -127,6 +127,9 @@ struct Lobby {
     round: Option<Engine>,
     /// Players allowed to destroy computers this round (--PAXOS only).
     saboteurs: HashSet<String>,
+    /// Clock periods left before the round's first move. While above zero,
+    /// everyone sees the starting board and the engine does not advance.
+    countdown: u32,
     rng: StdRng,
 }
 
@@ -139,6 +142,7 @@ impl Lobby {
             next_id: 1,
             round: None,
             saboteurs: HashSet::new(),
+            countdown: 0,
             rng,
         }
     }
@@ -210,6 +214,13 @@ impl Lobby {
     /// Advance the round's engine once. In --NONE that moves every snake; in
     /// --PAXOS it advances the cluster, which moves snakes when a tick executes.
     fn tick(&mut self) {
+        if self.round.is_none() {
+            return;
+        }
+        if self.countdown > 0 {
+            self.count_down();
+            return;
+        }
         let Some(round) = &mut self.round else { return };
         let advance = round.advance();
         for (player_id, message) in advance.private {
@@ -222,9 +233,13 @@ impl Lobby {
         }
         let round = self.round.as_ref().expect("checked above");
         let state = snapshot(round.game(), round.owners(), &self.players);
-        if let Some(message) = advance.abort {
+        if let Some(loss) = advance.abort {
+            let message = format!(
+                "Too many computers went down: only {} of {} are left, and Paxos needs {} to agree on a move",
+                loss.alive, loss.total, loss.majority
+            );
             self.broadcast(ServerMessage::Notice { message });
-            self.finish_round(None, state);
+            self.end_round(None, state, Some(loss));
             return;
         }
         if !advance.moved {
@@ -235,15 +250,43 @@ impl Lobby {
             return;
         }
         let winner_id = round.winner().map(str::to_string);
-        self.finish_round(winner_id, state);
+        self.end_round(winner_id, state, None);
     }
 
-    fn finish_round(&mut self, winner_id: Option<String>, state: crate::protocol::GameState) {
+    /// One clock period of the pre-round countdown. Announces each new whole
+    /// second, then "go" (`0`) on the period before the first move.
+    fn count_down(&mut self) {
+        let before = self.countdown_seconds();
+        self.countdown -= 1;
+        let after = self.countdown_seconds();
+        if after != before {
+            self.broadcast(ServerMessage::Countdown { seconds: after });
+        }
+    }
+
+    /// Whole seconds left in the countdown, rounded up.
+    fn countdown_seconds(&self) -> u32 {
+        let period = Engine::period(self.mode);
+        let left = period * self.countdown;
+        left.as_millis().div_ceil(1000) as u32
+    }
+
+    fn end_round(
+        &mut self,
+        winner_id: Option<String>,
+        state: crate::protocol::GameState,
+        quorum_lost: Option<QuorumLoss>,
+    ) {
         if let Some(cluster) = self.round.as_mut().and_then(Engine::cluster_view) {
             self.broadcast(ServerMessage::Cluster { cluster });
         }
-        self.broadcast(ServerMessage::GameOver { winner_id, state });
+        self.broadcast(ServerMessage::GameOver {
+            winner_id,
+            state,
+            quorum_lost,
+        });
         self.round = None;
+        self.countdown = 0;
         self.saboteurs.clear();
         self.players.retain(|p| !p.disconnected);
         for player in &mut self.players {
@@ -268,10 +311,27 @@ impl Lobby {
         if !self.saboteurs.contains(player_id) {
             return refuse("Only this round's saboteurs can destroy computers");
         }
+        if self.countdown > 0 {
+            return refuse("Wait for the countdown to finish before destroying computers");
+        }
         match round.destroy(node_id) {
             Ok(cluster) => {
                 let message = format!("{} destroyed computer {node_id}", player.name);
                 self.broadcast(ServerMessage::Notice { message });
+                if !cluster.has_quorum {
+                    let alive = cluster.nodes.len()
+                        - cluster
+                            .nodes
+                            .iter()
+                            .filter(|n| n.role == crate::protocol::NodeRole::Crashed)
+                            .count();
+                    let message = format!(
+                        "Too many computers are down: {alive} of {} left, Paxos needs {}. The game is frozen.",
+                        cluster.nodes.len(),
+                        cluster.majority
+                    );
+                    self.broadcast(ServerMessage::Notice { message });
+                }
                 self.broadcast(ServerMessage::Cluster { cluster });
             }
             Err(message) => refuse(&message),
@@ -293,6 +353,8 @@ impl Lobby {
             }
         };
         let round = self.round.insert(round);
+        let period = Engine::period(self.mode);
+        self.countdown = (Engine::countdown(self.mode).as_nanos() / period.as_nanos()) as u32;
         // Show the starting board before the first move.
         let state = snapshot(round.game(), round.owners(), &self.players);
         let cluster = round.cluster_view();
@@ -311,6 +373,11 @@ impl Lobby {
         }
         if let Some(cluster) = cluster {
             self.broadcast(ServerMessage::Cluster { cluster });
+        }
+        if self.countdown > 0 {
+            self.broadcast(ServerMessage::Countdown {
+                seconds: self.countdown_seconds(),
+            });
         }
     }
 

@@ -1,15 +1,21 @@
-//! The `--PAXOS` cluster panel: one card per simulated computer arranged in a
-//! ring, animated peer messages between them, and each computer's log slots.
+//! The `--PAXOS` cluster panel: a health meter (how many computers are left
+//! versus how many Paxos needs), a ring of computers with animated peer
+//! messages, one row per computer with a plain-language status and a Destroy
+//! button for saboteurs, and the raw log slots behind a disclosure.
 //! It only draws what the server reports; it holds no Paxos logic.
 import type { ClusterState, MessageKind, NodeRole, NodeState } from "./protocol";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const panel = $<HTMLElement>("cluster-panel");
-const summary = $<HTMLParagraphElement>("cluster-summary");
+const health = $<HTMLDivElement>("health");
+const healthTitle = $<HTMLParagraphElement>("health-title");
+const healthDots = $<HTMLDivElement>("health-dots");
+const healthDetail = $<HTMLParagraphElement>("health-detail");
 const saboteurBanner = $<HTMLParagraphElement>("saboteur-banner");
 const ring = $<HTMLDivElement>("cluster-ring");
 const canvas = $<HTMLCanvasElement>("cluster-canvas");
+const computerList = $<HTMLUListElement>("computer-list");
 const logHead = $<HTMLParagraphElement>("cluster-log-head");
 const logGrid = $<HTMLDivElement>("cluster-log");
 const feed = $<HTMLUListElement>("cluster-feed");
@@ -18,6 +24,8 @@ const motionToggle = $<HTMLButtonElement>("motion-toggle");
 /** How long a message takes to cross the ring on screen (slowed down for viewing). */
 const PULSE_MS = 650;
 const FEED_LENGTH = 8;
+/** Give up on "Destroying…" if the server never confirms. */
+const PENDING_MS = 1500;
 
 const KIND_COLORS: Record<MessageKind, string> = {
   P1a: "#b388ff",
@@ -34,18 +42,28 @@ const KIND_COLORS: Record<MessageKind, string> = {
 
 const ROLE_LABELS: Record<NodeRole, string> = {
   leader: "Leader",
-  recovering: "Recovering",
-  candidate: "Candidate",
+  recovering: "Taking over",
+  candidate: "Running for leader",
   follower: "Follower",
   crashed: "Destroyed",
 };
 
-interface Card {
-  root: HTMLElement;
-  role: HTMLElement;
-  ballot: HTMLElement;
-  progress: HTMLElement;
-  votes: HTMLElement;
+/** One symbol per role for the small ring chips, so color is not the only cue. */
+const ROLE_SYMBOLS: Record<NodeRole, string> = {
+  leader: "★",
+  recovering: "↻",
+  candidate: "?",
+  follower: "",
+  crashed: "✕",
+};
+
+interface Computer {
+  chip: HTMLElement;
+  chipRole: HTMLElement;
+  row: HTMLLIElement;
+  badge: HTMLElement;
+  what: HTMLElement;
+  shown: HTMLElement;
   destroy: HTMLButtonElement;
   logRow: HTMLElement;
 }
@@ -57,12 +75,15 @@ interface Pulse {
   start: number;
 }
 
-let cards = new Map<number, Card>();
+let computers = new Map<number, Computer>();
 let positions = new Map<number, [number, number]>();
 let pulses: Pulse[] = [];
 let latest: ClusterState | null = null;
 let saboteur = false;
-let interactive = false;
+let destroyEnabled = false;
+let destroyLabel = "Destroy";
+/** Computers a Destroy was sent for, until the server shows them destroyed. */
+let pending = new Map<number, number>();
 let paused = false;
 let frame = 0;
 let lastLeader: number | null = null;
@@ -73,9 +94,11 @@ const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 motionToggle.addEventListener("click", () => {
   paused = !paused;
   motionToggle.textContent = paused ? "Play messages" : "Pause messages";
+  motionToggle.setAttribute("aria-pressed", String(paused));
   pulses = [];
   draw();
 });
+motionToggle.setAttribute("aria-pressed", "false");
 reducedMotion.addEventListener("change", () => draw());
 window.addEventListener("resize", () => latest && layout(latest));
 
@@ -90,24 +113,34 @@ export function resetCluster(visible: boolean): void {
   latest = null;
   lastLeader = null;
   pulses = [];
-  cards = new Map();
-  ring.querySelectorAll(".node").forEach((node) => node.remove());
+  pending = new Map();
+  computers = new Map();
+  ring.querySelectorAll(".chip").forEach((chip) => chip.remove());
+  computerList.replaceChildren();
   logGrid.replaceChildren();
   feed.replaceChildren();
+  healthDots.replaceChildren();
+  healthTitle.textContent = "";
+  healthDetail.textContent = "";
+  health.dataset.level = "ok";
   setSaboteur(false);
-  interactive = false;
+  destroyEnabled = false;
 }
 
 export function setSaboteur(value: boolean): void {
   saboteur = value;
-  saboteurBanner.hidden = !value;
-  if (latest) updateCards(latest);
+  updateSaboteurBanner();
+  if (latest) updateComputers(latest);
 }
 
-/** Destroy buttons only work while a round is running. */
-export function setRoundActive(active: boolean): void {
-  interactive = active;
-  if (latest) updateCards(latest);
+/**
+ * Destroy buttons only work while snakes are moving. `label` explains why
+ * they are off, for example during the start countdown.
+ */
+export function setRoundActive(active: boolean, label = "Destroy"): void {
+  destroyEnabled = active;
+  destroyLabel = active ? "Destroy" : label;
+  if (latest) updateComputers(latest);
 }
 
 export function addNotice(message: string): void {
@@ -119,7 +152,7 @@ export function addNotice(message: string): void {
 
 export function showCluster(cluster: ClusterState): void {
   if (panel.hidden) resetCluster(true);
-  if (cards.size !== cluster.nodes.length) buildCards(cluster);
+  if (computers.size !== cluster.nodes.length) build(cluster);
   latest = cluster;
   const now = performance.now();
   if (!paused && !reducedMotion.matches) {
@@ -128,32 +161,53 @@ export function showCluster(cluster: ClusterState): void {
       pulses.push({ ...t, start: now + (i / Math.max(1, cluster.traffic.length)) * 100 });
     });
   }
-  updateSummary(cluster);
-  updateCards(cluster);
+  updateHealth(cluster);
+  updateSaboteurBanner();
+  updateComputers(cluster);
   updateLog(cluster);
   trackLeader(cluster);
   if (!frame) frame = requestAnimationFrame(animate);
 }
 
-function buildCards(cluster: ClusterState): void {
-  ring.querySelectorAll(".node").forEach((node) => node.remove());
+function build(cluster: ClusterState): void {
+  ring.querySelectorAll(".chip").forEach((chip) => chip.remove());
+  computerList.replaceChildren();
   logGrid.replaceChildren();
-  cards = new Map();
+  healthDots.replaceChildren();
+  computers = new Map();
   for (const node of cluster.nodes) {
-    const root = document.createElement("article");
-    root.className = "node";
-    root.setAttribute("aria-label", `Computer ${node.id}`);
-    root.innerHTML = `
-      <div class="node-top"><span class="monitor" aria-hidden="true"></span><strong>Computer ${node.id}</strong></div>
-      <span class="role"></span>
-      <span class="node-line ballot"></span>
-      <span class="node-line progress"></span>
-      <span class="node-line votes"></span>
+    // Ring chip: visual only (the whole ring is aria-hidden).
+    const chip = document.createElement("div");
+    chip.className = "chip";
+    chip.innerHTML = `<span class="chip-id">${node.id}</span><span class="chip-role"></span>`;
+    ring.append(chip);
+
+    // List row: the accessible, clickable version.
+    const row = document.createElement("li");
+    row.className = "computer";
+    row.innerHTML = `
+      <span class="computer-icon" aria-hidden="true">${node.id}</span>
+      <span class="computer-text">
+        <span class="computer-name"><strong>Computer ${node.id}</strong> <span class="badge"></span><span class="shown" hidden>on the board</span></span>
+        <span class="computer-what"></span>
+      </span>
       <button class="destroy" type="button">Destroy</button>`;
-    const destroy = root.querySelector<HTMLButtonElement>(".destroy")!;
-    destroy.setAttribute("aria-label", `Destroy computer ${node.id}`);
-    destroy.addEventListener("click", () => onDestroy(node.id));
-    ring.append(root);
+    const destroy = row.querySelector<HTMLButtonElement>(".destroy")!;
+    destroy.addEventListener("click", () => {
+      if (!destroyEnabled || pending.has(node.id)) return;
+      pending.set(node.id, performance.now());
+      onDestroy(node.id);
+      if (latest) updateComputers(latest);
+      window.setTimeout(() => {
+        pending.delete(node.id);
+        if (latest) updateComputers(latest);
+      }, PENDING_MS);
+    });
+    computerList.append(row);
+
+    const dot = document.createElement("span");
+    dot.className = "health-dot";
+    healthDots.append(dot);
 
     const logRow = document.createElement("div");
     logRow.className = "log-row";
@@ -164,12 +218,13 @@ function buildCards(cluster: ClusterState): void {
     for (let i = 0; i < node.log.length; i++) logRow.append(document.createElement("span"));
     logGrid.append(logRow);
 
-    cards.set(node.id, {
-      root,
-      role: root.querySelector(".role")!,
-      ballot: root.querySelector(".ballot")!,
-      progress: root.querySelector(".progress")!,
-      votes: root.querySelector(".votes")!,
+    computers.set(node.id, {
+      chip,
+      chipRole: chip.querySelector(".chip-role")!,
+      row,
+      badge: row.querySelector(".badge")!,
+      what: row.querySelector(".computer-what")!,
+      shown: row.querySelector(".shown")!,
       destroy,
       logRow,
     });
@@ -177,75 +232,130 @@ function buildCards(cluster: ClusterState): void {
   layout(cluster);
 }
 
-/** Place cards evenly on a circle, starting at the top. */
+/** Place chips evenly on a circle, starting at the top. */
 function layout(cluster: ClusterState): void {
   const count = cluster.nodes.length;
   positions = new Map();
   cluster.nodes.forEach((node, i) => {
     const angle = -Math.PI / 2 + (i / count) * Math.PI * 2;
-    const radius = count === 1 ? 0 : 0.36;
-    const x = 0.5 + radius * Math.cos(angle);
-    const y = 0.5 + radius * Math.sin(angle);
+    // The ring is wider than tall; stay clear of the top and bottom edges.
+    const x = 0.5 + (count === 1 ? 0 : 0.4) * Math.cos(angle);
+    const y = 0.5 + (count === 1 ? 0 : 0.36) * Math.sin(angle);
     positions.set(node.id, [x, y]);
-    const card = cards.get(node.id);
-    if (card) {
-      card.root.style.left = `${x * 100}%`;
-      card.root.style.top = `${y * 100}%`;
+    const computer = computers.get(node.id);
+    if (computer) {
+      computer.chip.style.left = `${x * 100}%`;
+      computer.chip.style.top = `${y * 100}%`;
     }
   });
   draw();
 }
 
-function updateSummary(cluster: ClusterState): void {
-  const alive = cluster.nodes.filter((n) => n.role !== "crashed").length;
-  const leader = cluster.nodes.find((n) => n.role === "leader");
-  const parts = [
-    `${alive}/${cluster.nodes.length} computers alive`,
-    `majority ${cluster.majority}`,
-    leader ? `leader: computer ${leader.id}` : "no leader",
-    `board from computer ${cluster.view_node}`,
-  ];
-  summary.textContent = parts.join(" · ");
-  summary.classList.toggle("warning", !cluster.has_quorum);
-  if (!cluster.has_quorum) summary.textContent += " · No majority: the game is frozen";
+function aliveCount(cluster: ClusterState): number {
+  return cluster.nodes.filter((n) => n.role !== "crashed").length;
 }
 
-function updateCards(cluster: ClusterState): void {
+function updateHealth(cluster: ClusterState): void {
+  const total = cluster.nodes.length;
+  const alive = aliveCount(cluster);
+  const spare = alive - cluster.majority;
+  const level = !cluster.has_quorum ? "frozen" : spare === 0 ? "risk" : "ok";
+  health.dataset.level = level;
+  if (level === "frozen") {
+    healthTitle.textContent = `Game frozen: only ${alive} of ${total} computers working`;
+    healthDetail.textContent = `Paxos needs ${cluster.majority} computers to agree on each move.`;
+  } else {
+    healthTitle.textContent = `${alive} of ${total} computers working`;
+    healthDetail.textContent =
+      level === "risk"
+        ? `Needs ${cluster.majority}. One more down and the game freezes!`
+        : `Needs ${cluster.majority} to keep playing · ${spare} more can go down`;
+  }
+  cluster.nodes.forEach((node, i) => {
+    const dot = healthDots.children[i] as HTMLElement | undefined;
+    if (dot) dot.dataset.role = node.role;
+  });
+}
+
+function updateSaboteurBanner(): void {
+  saboteurBanner.hidden = !saboteur;
+  if (!saboteur) return;
+  if (!latest) {
+    saboteurBanner.textContent = "You're the saboteur! Destroy computers to freeze the game.";
+    return;
+  }
+  const total = latest.nodes.length;
+  const toFreeze = total - latest.majority + 1;
+  saboteurBanner.textContent =
+    `You're the saboteur! Destroy ${toFreeze} of the ${total} computers and Paxos ` +
+    `can't agree on moves anymore, so the game freezes.`;
+}
+
+function updateComputers(cluster: ClusterState): void {
+  const leader = cluster.nodes.find((n) => n.role === "leader");
   for (const node of cluster.nodes) {
-    const card = cards.get(node.id);
-    if (!card) continue;
-    card.root.dataset.role = node.role;
-    card.root.classList.toggle("viewing", node.id === cluster.view_node);
-    card.role.textContent = ROLE_LABELS[node.role];
-    card.ballot.textContent = node.ballot
-      ? `ballot ${node.ballot.counter}.${node.ballot.node_id}`
-      : "no ballot";
-    card.progress.textContent = `exec ${slotText(node.executed_through)} · tick ${node.next_tick}`;
-    card.votes.textContent = votesText(node);
-    card.root.title = `${node.accepted} accepted p-values · sent ${node.sent} · received ${node.received}${node.error ? ` · error: ${node.error}` : ""}`;
-    card.destroy.hidden = !saboteur || node.role === "crashed";
-    card.destroy.disabled = !interactive;
+    const computer = computers.get(node.id);
+    if (!computer) continue;
+    const down = node.role === "crashed";
+    if (down) pending.delete(node.id);
+    for (const el of [computer.chip, computer.row]) {
+      el.dataset.role = node.role;
+      el.classList.toggle("viewing", node.id === cluster.view_node);
+    }
+    computer.chipRole.textContent = ROLE_SYMBOLS[node.role];
+    computer.badge.textContent = ROLE_LABELS[node.role];
+    computer.shown.hidden = node.id !== cluster.view_node || down;
+    computer.what.textContent = describe(node, leader);
+    computer.row.title = technical(node);
+
+    const button = computer.destroy;
+    button.hidden = !saboteur;
+    const busy = pending.has(node.id);
+    button.disabled = down || busy || !destroyEnabled;
+    button.textContent = down ? "Destroyed" : busy ? "Destroying…" : destroyLabel;
+    button.setAttribute("aria-label", `${button.textContent} computer ${node.id}`);
   }
 }
 
-function slotText(slot: number | null): string {
-  return slot === null ? "–" : `#${slot}`;
+/** What this computer is doing, in words a player can follow. */
+function describe(node: NodeState, leader: NodeState | undefined): string {
+  if (node.error) return `Error: ${node.error}`;
+  const votes = node.votes;
+  switch (node.role) {
+    case "crashed":
+      return "Offline for the rest of the round";
+    case "leader":
+      return votes?.phase === 2
+        ? `In charge · getting agreement ${votes.have}/${votes.need}`
+        : "In charge: proposes every move";
+    case "recovering":
+      return "Becoming leader: finishing earlier moves first";
+    case "candidate":
+      return votes?.phase === 1
+        ? `Asking for votes: ${votes.have}/${votes.need}`
+        : "Asking the others to make it leader";
+    case "follower": {
+      const following = node.leader ?? leader?.id;
+      if (following === undefined || following === null) return "Waiting for a leader";
+      const behind = (leader?.executed_through ?? -1) - (node.executed_through ?? -1);
+      const lag = behind > 0 ? ` · ${behind} move${behind === 1 ? "" : "s"} behind` : "";
+      return `Following computer ${following}${lag}`;
+    }
+  }
 }
 
-function votesText(node: NodeState): string {
-  if (node.error) return `error: ${node.error}`;
-  const votes = node.votes;
-  if (!votes) return node.role === "crashed" ? "offline" : " ";
-  return votes.phase === 1
-    ? `P1b ${votes.have}/${votes.need}`
-    : `P2b ${votes.have}/${votes.need} · slot #${votes.slot}`;
+/** The raw Paxos numbers, for anyone curious (hover the row). */
+function technical(node: NodeState): string {
+  const ballot = node.ballot ? `ballot ${node.ballot.counter}.${node.ballot.node_id}` : "no ballot";
+  const executed = node.executed_through === null ? "–" : `#${node.executed_through}`;
+  return `${ballot} · executed ${executed} · next tick ${node.next_tick} · ${node.accepted} accepted · sent ${node.sent} · received ${node.received}`;
 }
 
 function updateLog(cluster: ClusterState): void {
   const width = cluster.nodes[0]?.log.length ?? 0;
-  logHead.textContent = `Log slots ${cluster.log_start}–${cluster.log_start + width - 1}`;
+  logHead.textContent = `Log slots ${cluster.log_start}–${cluster.log_start + width - 1} (one slot per move)`;
   for (const node of cluster.nodes) {
-    const row = cards.get(node.id)?.logRow;
+    const row = computers.get(node.id)?.logRow;
     if (!row) continue;
     row.classList.toggle("crashed", node.role === "crashed");
     node.log.forEach((slot, i) => {
@@ -264,12 +374,11 @@ function trackLeader(cluster: ClusterState): void {
   const leader = cluster.nodes.find((n) => n.role === "leader") ?? null;
   const id = leader?.id ?? null;
   if (id !== null && id !== lastLeader) {
-    const ballot = leader?.ballot;
     addNotice(
-      `Computer ${id} is the leader${ballot ? ` (ballot ${ballot.counter}.${ballot.node_id})` : ""}`,
+      lastLeader === null ? `Computer ${id} is the leader` : `Computer ${id} took over as leader`,
     );
   }
-  lastLeader = id;
+  if (id !== null) lastLeader = id;
 }
 
 function animate(now: number): void {
@@ -301,7 +410,7 @@ function draw(now = performance.now()): void {
     for (const b of latest.nodes) {
       if (a.id >= b.id) continue;
       const down = !alive.has(a.id) || !alive.has(b.id);
-      ctx.strokeStyle = down ? "rgb(255 255 255 / 12%)" : "rgb(255 255 255 / 28%)";
+      ctx.strokeStyle = down ? "rgb(255 255 255 / 10%)" : "rgb(255 255 255 / 25%)";
       ctx.setLineDash(down ? [4, 6] : []);
       ctx.beginPath();
       ctx.moveTo(...point(a.id));
