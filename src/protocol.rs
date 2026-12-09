@@ -205,6 +205,8 @@ pub enum SlotStatus {
 #[derive(Debug, Clone, Serialize)]
 pub struct SlotState {
     pub status: SlotStatus,
+    /// Left out when false: most slots are not no-ops.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub noop: bool,
     /// Ballot counter of the accepted p-value, if any.
     pub ballot: Option<u64>,

@@ -49,7 +49,8 @@ export type SlotStatus = "empty" | "accepted" | "decided" | "executed";
 
 export interface SlotState {
   status: SlotStatus;
-  noop: boolean;
+  /** Absent (false) for ordinary slots. */
+  noop?: boolean;
   /** Ballot counter of the accepted p-value. */
   ballot: number | null;
 }

@@ -46,7 +46,9 @@ async fn run_lobby(mode: Mode, config: GameConfig, address: &str) -> Result<(), 
 
     match mode {
         Mode::Standalone => println!("Mode: NONE (standalone, 10 moves/second)"),
-        Mode::Paxos { nodes, saboteurs } => println!(
+        Mode::Paxos {
+            nodes, saboteurs, ..
+        } => println!(
             "Mode: PAXOS ({nodes} simulated computers, majority {}, {}% of players (rounded up{}) are saboteurs each round, 10 ticks/second)",
             nodes / 2 + 1,
             saboteurs.percent,

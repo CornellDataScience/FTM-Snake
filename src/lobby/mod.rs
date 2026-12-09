@@ -22,7 +22,7 @@ mod cluster_log;
 mod engine;
 mod snapshot;
 use engine::Engine;
-pub use engine::{DEFAULT_SABOTEUR_PERCENT, Mode, Saboteurs};
+pub use engine::{DEFAULT_CLUSTER_EVERY, DEFAULT_SABOTEUR_PERCENT, Mode, Saboteurs};
 use snapshot::snapshot;
 
 const MAX_NAME_LENGTH: usize = 20;

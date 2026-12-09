@@ -181,6 +181,7 @@ fn paxos_lobby() -> Lobby {
     let mode = Mode::Paxos {
         nodes: 3,
         saboteurs: Saboteurs::default(),
+        cluster_every: DEFAULT_CLUSTER_EVERY,
     };
     Lobby::new(config(), mode, StdRng::seed_from_u64(9))
 }

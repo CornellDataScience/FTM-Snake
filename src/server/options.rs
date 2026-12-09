@@ -2,7 +2,7 @@
 use crate::{
     config::{GameConfig, SPAWN_SPACING},
     consensus::cluster::MAX_NODES,
-    lobby::{Mode, Saboteurs},
+    lobby::{DEFAULT_CLUSTER_EVERY, Mode, Saboteurs},
 };
 
 pub const DEFAULT_NODES: usize = 3;
@@ -26,6 +26,8 @@ pub struct ServerOptions {
     pub nodes: usize,
     /// --PAXOS share of players per round who may destroy computers.
     pub saboteurs: Saboteurs,
+    /// --PAXOS cluster steps (10 ms) between cluster views for the browser.
+    pub cluster_every: u64,
 }
 
 impl Default for ServerOptions {
@@ -35,6 +37,7 @@ impl Default for ServerOptions {
             game: GameConfig::default(),
             nodes: DEFAULT_NODES,
             saboteurs: Saboteurs::default(),
+            cluster_every: DEFAULT_CLUSTER_EVERY,
         }
     }
 }
@@ -43,6 +46,7 @@ impl ServerOptions {
     pub const HELP: &str =
         "Usage: server [--NONE | --PB | --PAXOS] [--width 25] [--height 25] [--apples 3]
               [--nodes 3] [--saboteur-percent 25] [--saboteurs N]
+              [--cluster-hz 3.3]
 
 Modes (choose one):
   --NONE   Original standalone server at 10 moves/second (default).
@@ -55,6 +59,8 @@ Paxos options (only with --PAXOS):
   --saboteur-percent  Share of players per round who may destroy computers,
                       rounded up: 2 players -> 1, 5 -> 2, 9 -> 3 (default 25).
   --saboteurs  Optional cap on saboteurs per round (default: no cap).
+  --cluster-hz  Cluster panel updates per second, 0.5 to 10 (default 3.3). Each
+                update is ~5 KB, about 80% of what a player receives.
 
 Dimensions are in cells. Each player gets a 5 x 5 starting area.
 A round starts when at least two players join and everyone is ready.
@@ -101,6 +107,16 @@ SNAKE_BIND_ADDRESS overrides the default listener, 0.0.0.0:8080.";
                     paxos_option = Some(flag);
                     continue;
                 }
+                "--cluster-hz" => {
+                    let hz: f64 = value()?
+                        .parse()
+                        .ok()
+                        .filter(|hz| (0.5..=10.0).contains(hz))
+                        .ok_or("Cluster Hz must be a number from 0.5 to 10")?;
+                    options.cluster_every = (100.0 / hz).round() as u64;
+                    paxos_option = Some(flag);
+                    continue;
+                }
                 "--saboteurs" => {
                     options.saboteurs.max = Some(
                         value()?
@@ -139,6 +155,7 @@ SNAKE_BIND_ADDRESS overrides the default listener, 0.0.0.0:8080.";
             ServerMode::Paxos => Some(Mode::Paxos {
                 nodes: self.nodes,
                 saboteurs: self.saboteurs,
+                cluster_every: self.cluster_every,
             }),
             ServerMode::PrimaryBackup => None,
         }
@@ -157,6 +174,7 @@ fn parse_dimension(value: &str, name: &str) -> Result<i16, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lobby::DEFAULT_CLUSTER_EVERY;
     use crate::lobby::DEFAULT_SABOTEUR_PERCENT;
 
     fn parse(args: &[&str]) -> Result<GameConfig, String> {
@@ -227,8 +245,22 @@ mod tests {
                 saboteurs: Saboteurs {
                     percent: DEFAULT_SABOTEUR_PERCENT,
                     max: Some(2)
-                }
+                },
+                cluster_every: DEFAULT_CLUSTER_EVERY
             })
+        );
+        let slow =
+            ServerOptions::from_args(["--PAXOS", "--cluster-hz", "1"].map(String::from)).unwrap();
+        assert_eq!(slow.cluster_every, 100);
+        for hz in ["0.4", "10.5", "abc", "0"] {
+            assert!(
+                ServerOptions::from_args(["--PAXOS", "--cluster-hz", hz].map(String::from))
+                    .is_err(),
+                "accepted --cluster-hz {hz}"
+            );
+        }
+        assert!(
+            ServerOptions::from_args(["--NONE", "--cluster-hz", "2"].map(String::from)).is_err()
         );
         let defaults = ServerOptions::from_args(["--PAXOS".to_string()]).unwrap();
         assert_eq!(defaults.nodes, 3);

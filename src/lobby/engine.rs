@@ -19,7 +19,14 @@ pub enum Mode {
     Standalone,
     /// Directions go to a simulated Multi-Paxos cluster of `nodes` computers;
     /// random players per round (see [`Saboteurs`]) may destroy computers.
-    Paxos { nodes: usize, saboteurs: Saboteurs },
+    ///
+    /// `cluster_every` is how many cluster steps (10 ms) pass between cluster
+    /// views for the browser's panel.
+    Paxos {
+        nodes: usize,
+        saboteurs: Saboteurs,
+        cluster_every: u64,
+    },
 }
 
 /// How many players per round may destroy computers: a share of the players
@@ -57,16 +64,19 @@ impl Saboteurs {
 const QUORUM_GRACE_MS: u64 = 3_000;
 /// `--PAXOS` rounds show every snake's start for this long before moving.
 const PAXOS_COUNTDOWN: Duration = Duration::from_secs(3);
-/// Cluster views go out every this many cluster steps (300 ms, every third
-/// game tick). Each view is ~5 KB, far larger than a game state, so sending
-/// fewer keeps the socket free for moves. Traffic accumulates between views.
-const VIEW_EVERY_STEPS: u64 = 30;
+/// Cluster views go out every this many cluster steps by default (300 ms,
+/// every third game tick). Each view is ~5 KB, far larger than a game state, so
+/// sending fewer keeps the socket free for moves. Traffic accumulates between
+/// views. `--cluster-hz` changes it.
+pub const DEFAULT_CLUSTER_EVERY: u64 = 30;
 
 pub(super) enum Engine {
     Standalone(Round),
     Paxos {
         cluster: Cluster,
         steps: u64,
+        /// Steps between cluster views.
+        view_every: u64,
         quorum_lost_at: Option<u64>,
         log: ClusterLog,
     },
@@ -93,9 +103,14 @@ impl Engine {
     ) -> Result<Self, String> {
         Ok(match mode {
             Mode::Standalone => Self::Standalone(Round::new(config, owners, seed)?),
-            Mode::Paxos { nodes, .. } => Self::Paxos {
+            Mode::Paxos {
+                nodes,
+                cluster_every,
+                ..
+            } => Self::Paxos {
                 cluster: Cluster::new(config, owners, seed, nodes)?,
                 steps: 0,
+                view_every: cluster_every.max(1),
                 quorum_lost_at: None,
                 log: ClusterLog::default(),
             },
@@ -196,6 +211,7 @@ impl Engine {
             Self::Paxos {
                 cluster,
                 steps,
+                view_every,
                 quorum_lost_at,
                 log,
             } => {
@@ -229,7 +245,7 @@ impl Engine {
                 Advance {
                     moved: report.moved,
                     private,
-                    cluster: (*steps % VIEW_EVERY_STEPS == 0).then(|| {
+                    cluster: (*steps % *view_every == 0).then(|| {
                         let view = decorate(cluster.view(), quorum_lost_at, now);
                         log.observe(&view);
                         view
