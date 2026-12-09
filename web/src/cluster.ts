@@ -289,13 +289,13 @@ function updateSaboteurBanner(): void {
   saboteurBanner.hidden = !saboteur;
   if (!saboteur) return;
   if (!latest) {
-    saboteurBanner.textContent = "You're the saboteur! Destroy computers to freeze the game.";
+    saboteurBanner.textContent = "You're a saboteur! Destroy computers to freeze the game.";
     return;
   }
   const total = latest.nodes.length;
   const toFreeze = total - latest.majority + 1;
   saboteurBanner.textContent =
-    `You're the saboteur! Destroy ${toFreeze} of the ${total} computers and Paxos ` +
+    `You're a saboteur! Destroy ${toFreeze} of the ${total} computers and Paxos ` +
     `can't agree on moves anymore, so the game freezes.`;
 }
 

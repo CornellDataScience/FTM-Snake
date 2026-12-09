@@ -2,7 +2,7 @@
 use crate::{
     config::{GameConfig, SPAWN_SPACING},
     consensus::cluster::MAX_NODES,
-    lobby::{DEFAULT_SABOTEUR_PERCENT, Mode, Saboteurs},
+    lobby::{Mode, Saboteurs},
 };
 
 pub const DEFAULT_NODES: usize = 3;
@@ -157,6 +157,7 @@ fn parse_dimension(value: &str, name: &str) -> Result<i16, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lobby::DEFAULT_SABOTEUR_PERCENT;
 
     fn parse(args: &[&str]) -> Result<GameConfig, String> {
         ServerOptions::from_args(args.iter().map(|arg| arg.to_string())).map(|options| options.game)
