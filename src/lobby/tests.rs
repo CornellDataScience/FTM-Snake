@@ -179,7 +179,7 @@ fn direction_changes_the_next_move_without_a_consensus_batch() {
 fn paxos_lobby() -> Lobby {
     let mode = Mode::Paxos {
         nodes: 3,
-        saboteurs: 1,
+        saboteurs: Saboteurs::default(),
     };
     Lobby::new(config(), mode, StdRng::seed_from_u64(9))
 }
@@ -434,4 +434,33 @@ fn paxos_round_moves_snakes_and_ends_when_the_majority_is_lost() {
             ..
         }
     )));
+}
+
+#[test]
+fn paxos_round_scales_saboteurs_with_player_count() {
+    for (players, expected) in [(2, 1), (4, 1), (5, 2), (8, 2), (9, 3)] {
+        let mut lobby = paxos_lobby();
+        let mut ids = Vec::new();
+        let mut inboxes = Vec::new();
+        for i in 0..players {
+            let (id, inbox) = join(&mut lobby, &format!("P{i}"));
+            ids.push(id);
+            inboxes.push(inbox);
+        }
+        for id in &ids {
+            ready(&mut lobby, id);
+        }
+        assert!(lobby.round.is_some(), "{players} players should start");
+        assert_eq!(lobby.saboteurs.len(), expected, "{players} players");
+        let told: usize = inboxes
+            .iter_mut()
+            .map(|inbox| {
+                drain(inbox)
+                    .iter()
+                    .filter(|m| matches!(m, ServerMessage::Role { saboteur: true }))
+                    .count()
+            })
+            .sum();
+        assert_eq!(told, expected, "role messages for {players} players");
+    }
 }

@@ -2,11 +2,10 @@
 use crate::{
     config::{GameConfig, SPAWN_SPACING},
     consensus::cluster::MAX_NODES,
-    lobby::Mode,
+    lobby::{DEFAULT_SABOTEUR_PERCENT, Mode, Saboteurs},
 };
 
 pub const DEFAULT_NODES: usize = 3;
-pub const DEFAULT_SABOTEURS: usize = 1;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ServerMode {
@@ -25,8 +24,8 @@ pub struct ServerOptions {
     pub game: GameConfig,
     /// --PAXOS cluster size.
     pub nodes: usize,
-    /// --PAXOS players per round who may destroy computers.
-    pub saboteurs: usize,
+    /// --PAXOS share of players per round who may destroy computers.
+    pub saboteurs: Saboteurs,
 }
 
 impl Default for ServerOptions {
@@ -35,7 +34,7 @@ impl Default for ServerOptions {
             mode: ServerMode::default(),
             game: GameConfig::default(),
             nodes: DEFAULT_NODES,
-            saboteurs: DEFAULT_SABOTEURS,
+            saboteurs: Saboteurs::default(),
         }
     }
 }
@@ -43,7 +42,7 @@ impl Default for ServerOptions {
 impl ServerOptions {
     pub const HELP: &str =
         "Usage: server [--NONE | --PB | --PAXOS] [--width 25] [--height 25] [--apples 3]
-              [--nodes 3] [--saboteurs 1]
+              [--nodes 3] [--saboteur-percent 25] [--saboteurs N]
 
 Modes (choose one):
   --NONE   Original standalone server at 10 moves/second (default).
@@ -53,7 +52,9 @@ Modes (choose one):
 
 Paxos options (only with --PAXOS):
   --nodes      Computers in the cluster, 1 to 9 (default 3).
-  --saboteurs  Random players per round who may destroy computers (default 1).
+  --saboteur-percent  Share of players per round who may destroy computers,
+                      rounded up: 2 players -> 1, 5 -> 2, 9 -> 3 (default 25).
+  --saboteurs  Optional cap on saboteurs per round (default: no cap).
 
 Dimensions are in cells. Each player gets a 5 x 5 starting area.
 A round starts when at least two players join and everyone is ready.
@@ -91,10 +92,21 @@ SNAKE_BIND_ADDRESS overrides the default listener, 0.0.0.0:8080.";
                     paxos_option = Some(flag);
                     continue;
                 }
-                "--saboteurs" => {
-                    options.saboteurs = value()?
+                "--saboteur-percent" => {
+                    options.saboteurs.percent = value()?
                         .parse()
-                        .map_err(|_| "Saboteurs must be a nonnegative integer")?;
+                        .ok()
+                        .filter(|percent| *percent <= 100)
+                        .ok_or("Saboteur percent must be an integer from 0 to 100")?;
+                    paxos_option = Some(flag);
+                    continue;
+                }
+                "--saboteurs" => {
+                    options.saboteurs.max = Some(
+                        value()?
+                            .parse()
+                            .map_err(|_| "Saboteurs must be a nonnegative integer")?,
+                    );
                     paxos_option = Some(flag);
                     continue;
                 }
@@ -211,15 +223,27 @@ mod tests {
             options.lobby_mode(),
             Some(Mode::Paxos {
                 nodes: 5,
-                saboteurs: 2
+                saboteurs: Saboteurs {
+                    percent: DEFAULT_SABOTEUR_PERCENT,
+                    max: Some(2)
+                }
             })
         );
         let defaults = ServerOptions::from_args(["--PAXOS".to_string()]).unwrap();
-        assert_eq!((defaults.nodes, defaults.saboteurs), (3, 1));
+        assert_eq!(defaults.nodes, 3);
+        assert_eq!(defaults.saboteurs.percent, 25);
+        assert_eq!(defaults.saboteurs.max, None);
+        let percent =
+            ServerOptions::from_args(["--PAXOS", "--saboteur-percent", "50"].map(String::from))
+                .unwrap();
+        assert_eq!(percent.saboteurs.percent, 50);
         for args in [
             vec!["--PAXOS", "--nodes", "0"],
             vec!["--PAXOS", "--nodes", "10"],
             vec!["--PAXOS", "--saboteurs", "-1"],
+            vec!["--PAXOS", "--saboteur-percent", "101"],
+            vec!["--PAXOS", "--saboteur-percent", "-5"],
+            vec!["--NONE", "--saboteur-percent", "25"],
             vec!["--nodes", "3"],
             vec!["--NONE", "--saboteurs", "1"],
         ] {
@@ -228,6 +252,19 @@ mod tests {
                 "accepted {args:?}"
             );
         }
+    }
+
+    #[test]
+    fn existing_production_command_line_still_parses() {
+        let options = ServerOptions::from_args(
+            "--PAXOS --nodes 5 --width 45 --height 45 --apples 20 --saboteurs 10"
+                .split(' ')
+                .map(String::from),
+        )
+        .unwrap();
+        // The old fixed count is now a cap; the share is still 25%.
+        assert_eq!(options.saboteurs.percent, 25);
+        assert_eq!(options.saboteurs.max, Some(10));
     }
 
     #[test]

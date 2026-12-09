@@ -18,8 +18,39 @@ pub enum Mode {
     /// Directions change the game directly; one move per 100 ms.
     Standalone,
     /// Directions go to a simulated Multi-Paxos cluster of `nodes` computers;
-    /// `saboteurs` random players per round may destroy computers.
-    Paxos { nodes: usize, saboteurs: usize },
+    /// random players per round (see [`Saboteurs`]) may destroy computers.
+    Paxos { nodes: usize, saboteurs: Saboteurs },
+}
+
+/// How many players per round may destroy computers: a share of the players
+/// in the round, rounded up, optionally capped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Saboteurs {
+    /// Share of players, 0 to 100.
+    pub percent: u8,
+    /// Upper limit on the number of saboteurs; `None` means no limit.
+    pub max: Option<usize>,
+}
+
+/// Default share of players who become saboteurs.
+pub const DEFAULT_SABOTEUR_PERCENT: u8 = 25;
+
+impl Default for Saboteurs {
+    fn default() -> Self {
+        Self {
+            percent: DEFAULT_SABOTEUR_PERCENT,
+            max: None,
+        }
+    }
+}
+
+impl Saboteurs {
+    /// Saboteurs among `players`: `ceil(percent% of players)`, then capped at
+    /// `max`. Never more than `players`.
+    pub fn count(self, players: usize) -> usize {
+        let share = (players * usize::from(self.percent.min(100))).div_ceil(100);
+        share.min(self.max.unwrap_or(usize::MAX)).min(players)
+    }
 }
 
 /// Simulated time after quorum loss before the round is abandoned.
@@ -215,4 +246,69 @@ impl Engine {
 fn decorate(mut view: ClusterState, quorum_lost_at: Option<u64>, now: u64) -> ClusterState {
     view.stop_in_ms = quorum_lost_at.map(|since| QUORUM_GRACE_MS.saturating_sub(now - since));
     view
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saboteurs_are_a_quarter_of_players_rounded_up() {
+        let policy = Saboteurs::default();
+        for (players, expected) in [
+            (1, 1),
+            (2, 1),
+            (3, 1),
+            (4, 1),
+            (5, 2),
+            (8, 2),
+            (9, 3),
+            (12, 3),
+            (13, 4),
+            (75, 19),
+            (100, 25),
+        ] {
+            assert_eq!(policy.count(players), expected, "{players} players");
+        }
+        assert_eq!(policy.count(0), 0);
+    }
+
+    #[test]
+    fn saboteur_cap_and_percent_are_respected() {
+        let capped = Saboteurs {
+            percent: 25,
+            max: Some(10),
+        };
+        assert_eq!(capped.count(36), 9);
+        assert_eq!(capped.count(75), 10);
+        assert_eq!(
+            Saboteurs {
+                max: Some(0),
+                ..capped
+            }
+            .count(8),
+            0
+        );
+        let half = Saboteurs {
+            percent: 50,
+            max: None,
+        };
+        assert_eq!((half.count(2), half.count(3)), (1, 2));
+        let all = Saboteurs {
+            percent: 100,
+            max: None,
+        };
+        assert_eq!(all.count(7), 7);
+        let none = Saboteurs {
+            percent: 0,
+            max: None,
+        };
+        assert_eq!(none.count(7), 0);
+        // Never more saboteurs than players, even with a huge cap or percent.
+        let wild = Saboteurs {
+            percent: 255,
+            max: Some(1000),
+        };
+        assert_eq!(wild.count(3), 3);
+    }
 }

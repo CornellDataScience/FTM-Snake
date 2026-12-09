@@ -39,7 +39,12 @@ cargo run --bin server -- --help
 - `--PAXOS`: every game tick is decided by Multi-Paxos across a cluster of simulated
   computers (see [Paxos mode](#paxos-mode)).
 - `--nodes`: `--PAXOS` cluster size, 1 to 9, default **3**.
-- `--saboteurs`: `--PAXOS` players per round who may destroy computers, default **1**.
+- `--saboteur-percent`: `--PAXOS` share of the round's players who become saboteurs and may
+  destroy computers, rounded **up**, default **25**. 2 players -> 1 saboteur, 4 -> 1, 5 -> 2,
+  8 -> 2, 9 -> 3, 75 -> 19. Range 0 to 100.
+- `--saboteurs`: `--PAXOS` optional **cap** on saboteurs per round, default no cap. (It used to
+  be a fixed count, default 1. Existing command lines such as `--saboteurs 10` still work, but
+  now mean "at most 10", on top of the 25% rule.)
 - Choose only one mode. The PB algorithm is not implemented yet.
 - `--width`: board columns, default **25**.
 - `--height`: board rows, default **25**.
@@ -248,7 +253,7 @@ visible while playing.
 ## Paxos mode
 
 ```sh
-cargo run --bin server -- --PAXOS --nodes 5 --saboteurs 1
+cargo run --bin server -- --PAXOS --nodes 5 --saboteur-percent 25
 ```
 
 The lobby works as in `--NONE`. When a round starts, the server builds a fresh
@@ -269,7 +274,8 @@ In Paxos mode the browser shows a **cluster panel** beside the board:
 - Every computer's last 16 log slots: accepted, decided, executed, or no-op.
 - A feed of events, such as leader changes and destroyed computers.
 
-At the start of every round, `--saboteurs` random players become **saboteurs**:
+At the start of every round, ceil(`--saboteur-percent`% of the players) random players (25% by
+default, never more than `--saboteurs` if set) become **saboteurs**:
 only they see a **Destroy** button over each computer. Destroying a computer
 crash-stops it, and it never comes back during that round. Destroy a follower
 and the game carries on. Destroy the leader and it pauses for a few hundred

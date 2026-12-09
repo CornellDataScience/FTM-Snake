@@ -7,7 +7,7 @@
 cargo run --bin server -- --NONE --width 60 --height 40 --apples 20
 
 # Multi-Paxos across simulated computers, visualized in the browser.
-cargo run --bin server -- --PAXOS --nodes 5 --saboteurs 1
+cargo run --bin server -- --PAXOS --nodes 5 --saboteur-percent 25
 
 # Reserved: prints an explanation and exits with a failure status.
 cargo run --bin server -- --PB
@@ -91,7 +91,8 @@ On top of the standalone messages, `--PAXOS` sends:
   computer's role, ballot, progress, votes and log window, plus the peer messages
   sent since the previous update.
 - `role` at the start of each round: `{ saboteur: true }` for players who may
-  destroy computers.
+  destroy computers. The saboteurs are ceil(`--saboteur-percent`% of the players),
+  25% by default, optionally capped by `--saboteurs`.
 - `notice`: activity-feed text, such as who destroyed what or why a request was refused.
 - `input_applied` receipts once a direction's tick has been decided and executed.
 

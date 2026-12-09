@@ -22,7 +22,7 @@ mod cluster_log;
 mod engine;
 mod snapshot;
 use engine::Engine;
-pub use engine::Mode;
+pub use engine::{DEFAULT_SABOTEUR_PERCENT, Mode, Saboteurs};
 use snapshot::snapshot;
 
 const MAX_NAME_LENGTH: usize = 20;
@@ -125,7 +125,8 @@ struct Lobby {
     next_id: u64,
     /// `None` while players wait in the lobby.
     round: Option<Engine>,
-    /// Players allowed to destroy computers this round (--PAXOS only).
+    /// Players allowed to destroy computers this round (--PAXOS only):
+    /// ceil(25% of the round's players) by default.
     saboteurs: HashSet<String>,
     /// Clock periods left before the round's first move. While above zero,
     /// everyone sees the starting board and the engine does not advance.
@@ -360,9 +361,10 @@ impl Lobby {
         let cluster = round.cluster_view();
         self.broadcast(ServerMessage::State { state });
         if let Mode::Paxos { saboteurs, .. } = self.mode {
+            let count = saboteurs.count(self.players.len());
             self.saboteurs = self
                 .players
-                .choose_multiple(&mut self.rng, saboteurs)
+                .choose_multiple(&mut self.rng, count)
                 .map(|p| p.id.clone())
                 .collect();
             for player in &self.players {
