@@ -26,6 +26,8 @@ pub struct Game {
     apples: Vec<Point>,
     status: Status,
     head_on: Option<(Point, Point)>,
+    /// Ticks played so far; the starting board is tick 0.
+    ticks: u64,
 }
 
 impl Game {
@@ -54,9 +56,16 @@ impl Game {
             apples: Vec::new(),
             status: Status::Running,
             head_on: None,
+            ticks: 0,
         };
         game.refill_apples(rng);
         Ok(game)
+    }
+
+    /// How many ticks have been played; the browser numbers states with it so
+    /// a turn can be aimed at a specific tick.
+    pub fn ticks(&self) -> u64 {
+        self.ticks
     }
 
     pub fn board(&self) -> Board {
@@ -90,6 +99,7 @@ impl Game {
         if self.status != Status::Running {
             return self.status;
         }
+        self.ticks += 1;
         let mut plan = MovePlan::new(self);
         self.head_on = self.mark_head_on_collisions(&mut plan);
         self.mark_blocked_moves(&mut plan);

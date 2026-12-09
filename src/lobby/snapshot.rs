@@ -10,6 +10,7 @@ pub(super) fn snapshot(game: &Game, owners: &[String], players: &[Player]) -> Ga
     let board = game.board();
     let snakes = game.snakes().iter().zip(owners);
     GameState {
+        tick: game.ticks(),
         width: board.width,
         height: board.height,
         snakes: snakes

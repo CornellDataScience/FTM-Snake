@@ -31,6 +31,8 @@ const HEARTBEAT_INTERVAL_MS = 100;
 
 export interface ConnectionHandlers {
   onOpen(): void;
+  /** Round trip in ms, measured from a heartbeat's echo. */
+  onRtt?(rtt: number): void;
   onMessage(message: ServerMessage): void;
   onClose(): void;
 }
@@ -49,7 +51,9 @@ export class ServerConnection {
     });
     this.socket.addEventListener("message", (event) => {
       // TODO: validate messages once the server protocol settles.
-      handlers.onMessage(JSON.parse(event.data as string) as ServerMessage);
+      const message = JSON.parse(event.data as string) as ServerMessage;
+      if (message.type === "pong") handlers.onRtt?.(performance.now() - message.t);
+      else handlers.onMessage(message);
     });
     this.socket.addEventListener("close", () => {
       this.stopHeartbeat();
@@ -78,8 +82,10 @@ export class ServerConnection {
   /** Starts sending heartbeats every HEARTBEAT_INTERVAL_MS. */
   private startHeartbeat(): void {
     this.stopHeartbeat();
+    let beats = 0;
     this.heartbeatTimer = setInterval(() => {
-      this.send({ type: "heartbeat" });
+      // Every 5th heartbeat carries the time, so the server echoes it back.
+      this.send(beats++ % 5 === 0 ? { type: "heartbeat", t: performance.now() } : { type: "heartbeat" });
     }, HEARTBEAT_INTERVAL_MS);
   }
 

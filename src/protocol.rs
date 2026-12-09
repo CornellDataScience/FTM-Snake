@@ -15,6 +15,11 @@ pub enum ClientMessage {
         /// Reserved for replicated-mode retries; NONE ignores it.
         #[serde(default)]
         sequence: Option<u64>,
+        /// The game tick this turn is meant for (the state numbered `tick` is
+        /// the first to show it). Earlier arrivals wait for it; late ones apply
+        /// on the next tick. Omitted: apply on the next tick.
+        #[serde(default)]
+        tick: Option<u64>,
     }, // "direction"
     SetReady {
         ready: bool,
@@ -23,8 +28,13 @@ pub enum ClientMessage {
     DestroyNode {
         node_id: u64,
     }, // "destroy_node"
-    Leave,     // "leave"
-    Heartbeat, // "heartbeat"
+    Leave, // "leave"
+    /// Sent every 100 ms. `t` (the browser's clock, any unit) is echoed back
+    /// in a `pong` so the browser can measure its round trip.
+    Heartbeat {
+        #[serde(default)]
+        t: Option<f64>,
+    }, // "heartbeat"
 }
 
 /// Server → browser.
@@ -41,6 +51,10 @@ pub enum ServerMessage {
     Welcome {
         player_id: String,
     }, // "welcome"
+    /// Reply to a heartbeat that carried `t`.
+    Pong {
+        t: f64,
+    }, // "pong"
     State {
         state: GameState,
     }, // "state"
@@ -90,6 +104,8 @@ pub struct QuorumLoss {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct GameState {
+    /// Ticks played; 0 is the starting board.
+    pub tick: u64,
     pub width: i16,
     pub height: i16,
     pub snakes: Vec<SnakeState>,

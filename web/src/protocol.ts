@@ -21,6 +21,8 @@ export interface SnakeState {
 }
 
 export interface GameState {
+  /** Ticks played; 0 is the starting board. */
+  tick: number;
   width: number;
   height: number;
   snakes: SnakeState[];
@@ -112,15 +114,17 @@ export interface ClusterState {
 
 export type ClientMessage =
   | { type: "join"; name: string }
-  | { type: "direction"; direction: Direction; sequence?: number }
+  | { type: "direction"; direction: Direction; sequence?: number; tick?: number }
   | { type: "set_ready"; ready: boolean }
   | { type: "destroy_node"; node_id: number }
   | { type: "leave" }
-  | { type: "heartbeat" };
+  /** `t` is echoed back in a `pong`, to measure the round trip. */
+  | { type: "heartbeat"; t?: number };
 
 export type ServerMessage =
   | { type: "input_applied"; sequence: number; tick: number; duplicate: boolean }
   | { type: "welcome"; player_id: string }
+  | { type: "pong"; t: number }
   | { type: "state"; state: GameState }
   | { type: "lobby"; players: LobbyPlayer[] }
   | {

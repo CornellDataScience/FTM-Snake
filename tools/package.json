@@ -1,0 +1,7 @@
+{
+  "name": "ftm-snake-tools",
+  "private": true,
+  "type": "module",
+  "description": "Measurement tools. lagbrowser.mjs needs: npm install (puppeteer-core) and Google Chrome.",
+  "devDependencies": { "puppeteer-core": "^24.0.0" }
+}

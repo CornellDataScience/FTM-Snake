@@ -54,7 +54,14 @@ async fn handle(mut socket: WebSocket, game: GameHandle) {
                 };
                 match route(message, &player_id) {
                     Route::Leave => break true,
-                    Route::Heartbeat => last_heartbeat = Instant::now(),
+                    Route::Heartbeat { t } => {
+                        last_heartbeat = Instant::now();
+                        if let Some(t) = t
+                            && send(&mut socket, &ServerMessage::Pong { t }).await.is_err()
+                        {
+                            break false;
+                        }
+                    }
                     Route::Game(event) => {
                         if game.send(event).await.is_err() {
                             break false;
@@ -112,7 +119,9 @@ async fn join(socket: &mut WebSocket, game: &GameHandle, outbox: lobby::Outbox) 
 /// What the connection does with a message from a joined player.
 enum Route {
     Leave,
-    Heartbeat,
+    Heartbeat {
+        t: Option<f64>,
+    },
     /// Forward to the game task.
     Game(Event),
     Ignore,
@@ -123,16 +132,18 @@ fn route(message: ClientMessage, player_id: &str) -> Route {
     let player_id = player_id.to_string();
     match message {
         ClientMessage::Leave => Route::Leave,
-        ClientMessage::Heartbeat => Route::Heartbeat,
+        ClientMessage::Heartbeat { t } => Route::Heartbeat { t },
         // NONE ignores the sequence; PAXOS uses it to deduplicate retries
         // and to address `input_applied` receipts.
         ClientMessage::Direction {
             direction,
             sequence,
+            tick,
         } => Route::Game(Event::Direction {
             player_id,
             direction,
             sequence,
+            tick,
         }),
         ClientMessage::DestroyNode { node_id } => {
             Route::Game(Event::DestroyNode { player_id, node_id })

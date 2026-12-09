@@ -158,6 +158,7 @@ fn direction_changes_the_next_move_without_a_consensus_batch() {
         player_id: a,
         direction: Direction::Down,
         sequence: None,
+        tick: None,
     });
     let snake = &lobby.round.as_ref().unwrap().game().snakes()[0];
     assert_eq!(snake.head(), head);
@@ -279,6 +280,7 @@ fn a_turn_pressed_during_the_countdown_is_the_first_move() {
         player_id: a,
         direction: Direction::Down,
         sequence: None,
+        tick: None,
     });
     finish_countdown(&mut lobby);
     while heads(&lobby)[index] == start {
@@ -463,4 +465,130 @@ fn paxos_round_scales_saboteurs_with_player_count() {
             .sum();
         assert_eq!(told, expected, "role messages for {players} players");
     }
+}
+
+fn started_standalone() -> (Lobby, String, mpsc::Receiver<ServerMessage>) {
+    let mut lobby = lobby();
+    let (a, a_messages) = join(&mut lobby, "A");
+    let (b, _b_messages) = join(&mut lobby, "B");
+    ready(&mut lobby, &a);
+    ready(&mut lobby, &b);
+    (lobby, a, a_messages)
+}
+
+fn turn(lobby: &mut Lobby, id: &str, tick: Option<u64>) {
+    lobby.handle(Event::Direction {
+        player_id: id.into(),
+        direction: Direction::Down,
+        sequence: None,
+        tick,
+    });
+}
+
+#[test]
+fn states_are_numbered_by_game_tick() {
+    let (mut lobby, _a, mut a_messages) = started_standalone();
+    let ticks = |messages: Vec<ServerMessage>| -> Vec<u64> {
+        messages
+            .into_iter()
+            .filter_map(|m| match m {
+                ServerMessage::State { state } => Some(state.tick),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(ticks(drain(&mut a_messages)), vec![0], "starting board");
+    for _ in 0..3 {
+        lobby.tick();
+    }
+    assert_eq!(ticks(drain(&mut a_messages)), vec![1, 2, 3]);
+}
+
+#[test]
+fn a_turn_aimed_at_a_later_tick_waits_for_it() {
+    let (mut lobby, a, _a_messages) = started_standalone();
+    let head = lobby.round.as_ref().unwrap().game().snakes()[0].head();
+    // Aimed at tick 3: the first two ticks must not turn.
+    turn(&mut lobby, &a, Some(3));
+    assert_eq!(lobby.held.len(), 1);
+    lobby.tick();
+    let first = lobby.round.as_ref().unwrap().game().snakes()[0].head();
+    assert_ne!(first.1, head.1 + 1, "turned too early");
+    assert_eq!(lobby.held.len(), 1, "still waiting after tick 1");
+    lobby.tick(); // tick 2 played: tick 3 is next, so it is handed over
+    assert!(lobby.held.is_empty());
+    lobby.tick();
+    let snake = &lobby.round.as_ref().unwrap().game().snakes()[0];
+    let before_turn = snake.segments().nth(1).unwrap();
+    assert_eq!(
+        before_turn.1, first.1,
+        "tick 3 is the first to show the turn"
+    );
+    assert_eq!(
+        snake.head().1,
+        before_turn.1 + 1,
+        "head moved down on tick 3"
+    );
+}
+
+#[test]
+fn late_or_untargeted_turns_apply_on_the_next_tick() {
+    for tick in [None, Some(0), Some(1)] {
+        let (mut lobby, a, _a_messages) = started_standalone();
+        let head = lobby.round.as_ref().unwrap().game().snakes()[0].head();
+        turn(&mut lobby, &a, tick);
+        assert!(lobby.held.is_empty(), "{tick:?} should not wait");
+        lobby.tick();
+        let after = lobby.round.as_ref().unwrap().game().snakes()[0].head();
+        assert_eq!(after, (head.0, head.1 + 1), "{tick:?}");
+    }
+}
+
+#[test]
+fn far_future_turns_are_ignored_and_held_turns_clear_with_the_round() {
+    let (mut lobby, a, _a_messages) = started_standalone();
+    turn(&mut lobby, &a, Some(1_000));
+    assert!(lobby.held.is_empty(), "too far ahead to hold");
+    turn(&mut lobby, &a, Some(5));
+    assert_eq!(lobby.held.len(), 1);
+    lobby.end_round(None, snapshot_for_test(&lobby), None);
+    assert!(lobby.held.is_empty());
+}
+
+fn snapshot_for_test(lobby: &Lobby) -> crate::protocol::GameState {
+    let round = lobby.round.as_ref().unwrap();
+    snapshot::snapshot(round.game(), round.owners(), &lobby.players)
+}
+
+#[test]
+fn paxos_holds_a_turn_aimed_at_a_later_tick_until_it_is_next() {
+    let mut lobby = paxos_lobby();
+    let (a, _a_messages) = join(&mut lobby, "A");
+    let (b, _b_messages) = join(&mut lobby, "B");
+    ready(&mut lobby, &a);
+    ready(&mut lobby, &b);
+    finish_countdown(&mut lobby);
+    let played = |lobby: &Lobby| lobby.round.as_ref().unwrap().game().ticks();
+    assert_eq!(played(&lobby), 0);
+    lobby.handle(Event::Direction {
+        player_id: a,
+        direction: Direction::Down,
+        sequence: Some(0),
+        tick: Some(4),
+    });
+    assert_eq!(lobby.held.len(), 1);
+    // Ten cluster steps per game tick: nothing is released until tick 3 is played.
+    while played(&lobby) < 3 {
+        assert_eq!(
+            lobby.held.len(),
+            1,
+            "released after tick {}",
+            played(&lobby)
+        );
+        lobby.tick();
+    }
+    assert!(
+        lobby.held.is_empty(),
+        "handed to the cluster once tick 4 is next"
+    );
 }

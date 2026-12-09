@@ -1,6 +1,7 @@
 import { DEFAULT_SERVER_URL, resolveServerUrl, ServerConnection } from "./connection";
 import type { ClusterState, Direction, GameState, LobbyPlayer, QuorumLoss, ServerMessage } from "./protocol";
 import { Playout } from "./playout";
+import { Predictor, ServerClock, turnTick } from "./predict";
 import { EMPTY_BOARD, drawGame, heading, playerColor, snakePath } from "./render";
 import {
   addNotice,
@@ -54,6 +55,14 @@ const MAX_QUEUED_TURNS = 2;
 const TURN_CONFIRM_STATES = 3;
 const FACING_HINT_MS = 1000;
 
+/**
+ * `?predict=1`: draw your own snake ahead of the network (see predict.ts).
+ * Needs a server that numbers states with `tick` and accepts turns aimed at one.
+ */
+const PREDICT = new URLSearchParams(window.location.search).get("predict") === "1";
+const clock = new ServerClock();
+const predictor = new Predictor();
+
 let connection: ServerConnection | null = null;
 let playerId: string | null = null;
 /** The newest state from the server; the board shows `playout`, a little behind it. */
@@ -90,6 +99,7 @@ joinForm.addEventListener("submit", (event) => {
     const serverUrl = resolveServerUrl(lobbyIpInput.value);
     current = new ServerConnection(serverUrl, {
       onOpen: () => connection === current && current.send({ type: "join", name }),
+      onRtt: (rtt) => clock.onPong(rtt),
       // Ignore events from a connection the player already left.
       onMessage: (message) => connection === current && handleMessage(message),
       onClose: () => connection === current && showOverlay("Disconnected from the game server"),
@@ -130,12 +140,22 @@ window.addEventListener("resize", () => redraw());
 function pressTurn(direction: Direction): void {
   const me = state.snakes.find((snake) => snake.id === playerId);
   if (!me?.alive) return;
+  if (PREDICT && predictor.active && clock.ready) return pressPredictedTurn(direction);
   const before = queuedTurns.at(-1) ?? sentTurn?.direction ?? heading(me.segments);
   if (before && (direction === before || direction === OPPOSITE[before])) return;
   if (queuedTurns.length >= MAX_QUEUED_TURNS) return;
   queuedTurns.push(direction);
   facingHints.push({ direction, at: performance.now() });
   sendNextTurn();
+}
+
+/** Draws the turn at the next cell boundary and tells the server which tick it is for. */
+function pressPredictedTurn(direction: Direction): void {
+  const before = predictor.directionAfterTurns();
+  if (before && (direction === before || direction === OPPOSITE[before])) return;
+  const tick = turnTick(clock.position(performance.now()), predictor.anchor, predictor.lastTurnTick());
+  if (!predictor.addTurn(direction, tick)) return;
+  connection?.send({ type: "direction", direction, tick });
 }
 
 function sendNextTurn(): void {
@@ -197,6 +217,7 @@ function handleMessage(message: ServerMessage): void {
       break;
     case "game_over": {
       inRound = false;
+      predictor.clear();
       endCountdown();
       frozen.hidden = true;
       setRoundActive(false);
@@ -243,7 +264,17 @@ function handleMessage(message: ServerMessage): void {
 
 function receiveState(next: GameState, starting: boolean): void {
   state = next;
-  confirmTurn(next);
+  if (PREDICT) {
+    if (starting) {
+      clock.reset();
+      predictor.clear();
+    }
+    // The starting board is sent at once, not on the tick clock.
+    if (next.tick > 0) clock.onState(next.tick, performance.now());
+    predictor.onState(next, playerId);
+  } else {
+    confirmTurn(next);
+  }
   if (starting) {
     playout.reset(next, performance.now());
     showScore(next);
@@ -269,9 +300,9 @@ function redraw(): void {
 }
 
 /** Opt-in (`?debug`): your head's drawn position every frame, for measuring smoothness. */
-const debugFrames: { now: number; head: [number, number] | null; delayMs: number; queued: number }[] | null =
+const debugFrames: { now: number; head: [number, number] | null; delayMs: number; queued: number; live: boolean }[] | null =
   new URLSearchParams(window.location.search).has("debug") ? [] : null;
-if (debugFrames) Object.assign(window, { snakeDebug: { frames: debugFrames, playout } });
+if (debugFrames) Object.assign(window, { snakeDebug: { frames: debugFrames, playout, predictor, clock, predicting: PREDICT, getState: () => state } });
 
 let drawn: { from: GameState; to: GameState; t: number; facing: Direction | null } | null = null;
 
@@ -280,18 +311,28 @@ function animate(now: number): void {
   requestAnimationFrame(animate);
   if (gameView.hidden) return;
   const view = playout.frame(now);
-  const look = facing(view.to, now);
+  let ownPath: [number, number][] | null = null;
+  let hideApples: [number, number][] = [];
+  let look = facing(view.to, now);
+  if (PREDICT && inRound && clock.ready) {
+    const pose = predictor.pose(clock.position(now));
+    if (pose) {
+      ownPath = pose.path;
+      hideApples = pose.eaten;
+      look = pose.facing;
+    }
+  }
   if (debugFrames) {
     const me = view.to.snakes.find((snake) => snake.id === playerId);
     const prev = view.from.snakes.find((snake) => snake.id === playerId);
-    const head = me?.alive ? snakePath(prev?.segments, me.segments, view.t)[0] : null;
+    const head = ownPath ? ownPath[0] : me?.alive ? snakePath(prev?.segments, me.segments, view.t)[0] : null;
     const { delayMs, queued } = playout.stats();
-    debugFrames.push({ now, head, delayMs, queued });
+    debugFrames.push({ now, head, delayMs, queued, live: inRound && !countingDown });
     if (debugFrames.length > 4000) debugFrames.shift();
   }
-  const same = drawn && drawn.from === view.from && drawn.to === view.to && drawn.t === view.t && drawn.facing === look;
+  const same = !ownPath && drawn && drawn.from === view.from && drawn.to === view.to && drawn.t === view.t && drawn.facing === look;
   if (same && !dirty) return;
-  drawGame(canvas, view, playerId, { labels: countingDown, facing: look });
+  drawGame(canvas, view, playerId, { labels: countingDown, facing: look, ownPath, hideApples });
   drawn = { ...view, facing: look };
   dirty = false;
 }
@@ -410,6 +451,8 @@ function showGame(inGame: boolean): void {
   state = EMPTY_BOARD;
   playout.reset(EMPTY_BOARD);
   clearTurns();
+  predictor.clear();
+  clock.reset();
   inRound = false;
   ready = false;
   endCountdown();

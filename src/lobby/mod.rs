@@ -26,6 +26,17 @@ pub use engine::{DEFAULT_SABOTEUR_PERCENT, Mode, Saboteurs};
 use snapshot::snapshot;
 
 const MAX_NAME_LENGTH: usize = 20;
+/// A turn may be aimed at most this many ticks ahead; further out is ignored.
+const MAX_HOLD_TICKS: u64 = 12;
+const MAX_HELD_INPUTS: usize = 64;
+
+/// A turn waiting for its tick.
+struct HeldInput {
+    tick: u64,
+    player_id: String,
+    direction: Direction,
+    sequence: Option<u64>,
+}
 
 /// Messages waiting to be written to one client's socket.
 pub type Outbox = mpsc::Sender<ServerMessage>;
@@ -43,6 +54,8 @@ pub enum Event {
         direction: Direction,
         /// The browser's request number; used for --PAXOS receipts.
         sequence: Option<u64>,
+        /// Hold the turn until this game tick (see `ClientMessage::Direction`).
+        tick: Option<u64>,
     },
     DestroyNode {
         player_id: String,
@@ -128,6 +141,8 @@ struct Lobby {
     /// Players allowed to destroy computers this round (--PAXOS only):
     /// ceil(25% of the round's players) by default.
     saboteurs: HashSet<String>,
+    /// Turns aimed at a future tick, waiting for the tick before it.
+    held: Vec<HeldInput>,
     /// Clock periods left before the round's first move. While above zero,
     /// everyone sees the starting board and the engine does not advance.
     countdown: u32,
@@ -143,6 +158,7 @@ impl Lobby {
             next_id: 1,
             round: None,
             saboteurs: HashSet::new(),
+            held: Vec::new(),
             countdown: 0,
             rng,
         }
@@ -181,9 +197,24 @@ impl Lobby {
                 player_id,
                 direction,
                 sequence,
+                tick,
             } => {
-                if let Some(round) = &mut self.round {
-                    round.direction(&player_id, direction, sequence);
+                let Some(round) = &mut self.round else { return };
+                let played = round.game().ticks();
+                match tick {
+                    // Aimed at a later tick than the next one: wait for it, so
+                    // two turns for consecutive ticks do not collide.
+                    Some(tick) if tick > played + 1 => {
+                        if tick <= played + MAX_HOLD_TICKS && self.held.len() < MAX_HELD_INPUTS {
+                            self.held.push(HeldInput {
+                                tick,
+                                player_id,
+                                direction,
+                                sequence,
+                            });
+                        }
+                    }
+                    _ => round.direction(&player_id, direction, sequence),
                 }
             }
             Event::DestroyNode { player_id, node_id } => self.destroy(&player_id, node_id),
@@ -224,6 +255,7 @@ impl Lobby {
         }
         let Some(round) = &mut self.round else { return };
         let advance = round.advance();
+        self.release_held();
         for (player_id, message) in advance.private {
             if let Some(player) = self.players.iter().find(|p| p.id == player_id) {
                 player.notify(message);
@@ -252,6 +284,21 @@ impl Lobby {
         }
         let winner_id = round.winner().map(str::to_string);
         self.end_round(winner_id, state, None);
+    }
+
+    /// Hands over every held turn whose tick is now the next one.
+    fn release_held(&mut self) {
+        let Some(round) = &mut self.round else { return };
+        let next = round.game().ticks() + 1;
+        let mut waiting = Vec::new();
+        for input in std::mem::take(&mut self.held) {
+            if input.tick <= next {
+                round.direction(&input.player_id, input.direction, input.sequence);
+            } else {
+                waiting.push(input);
+            }
+        }
+        self.held = waiting;
     }
 
     /// One clock period of the pre-round countdown. Announces each new whole
@@ -288,6 +335,7 @@ impl Lobby {
         });
         self.round = None;
         self.countdown = 0;
+        self.held.clear();
         self.saboteurs.clear();
         self.players.retain(|p| !p.disconnected);
         for player in &mut self.players {

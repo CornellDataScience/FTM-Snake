@@ -9,7 +9,7 @@ const EYE = "#ffffff";
 const PUPIL = "#1a1a1a";
 
 /** Shown before the server sends its first state. */
-export const EMPTY_BOARD: GameState = { width: 25, height: 25, snakes: [], apples: [] };
+export const EMPTY_BOARD: GameState = { tick: 0, width: 25, height: 25, snakes: [], apples: [] };
 
 /** A stable color for any player ID, with no fixed palette limit. */
 export function playerColor(id: string): string {
@@ -27,6 +27,10 @@ export interface DrawOptions {
   labels?: boolean;
   /** Where your snake's eyes look: a turn you pressed that the board does not show yet. */
   facing?: Direction | null;
+  /** Your snake's path, already in cell units (prediction), instead of the interpolated server one. */
+  ownPath?: Vec[] | null;
+  /** Apples your predicted snake has already eaten. */
+  hideApples?: Point[];
 }
 
 /** What to draw: snakes `t` of the way (0..1) from `from` to `to`. */
@@ -112,7 +116,7 @@ export function drawGame(
   canvas: HTMLCanvasElement,
   { from, to, t }: BoardView,
   playerId: string | null,
-  { labels = false, facing = null }: DrawOptions = {},
+  { labels = false, facing = null, ownPath = null, hideApples = [] }: DrawOptions = {},
 ): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -132,7 +136,8 @@ export function drawGame(
   // An apple stays until the head that eats it has arrived.
   const heads = to.snakes.map((snake) => snake.segments[0]).filter(Boolean);
   const eaten = t < 1 ? from.apples.filter(([x, y]) => heads.some((h) => h[0] === x && h[1] === y)) : [];
-  for (const apple of [...to.apples, ...eaten]) {
+  const hidden = new Set(hideApples.map(([x, y]) => `${x},${y}`));
+  for (const apple of [...to.apples, ...eaten].filter(([x, y]) => !hidden.has(`${x},${y}`))) {
     const [cx, cy] = center(apple);
     ctx.fillStyle = APPLE;
     ctx.beginPath();
@@ -148,7 +153,8 @@ export function drawGame(
   for (const snake of to.snakes) {
     if (snake.segments.length === 0) continue;
     const prev = from.snakes.find((s) => s.id === snake.id)?.segments;
-    const path = snakePath(prev, snake.segments, t).map(center);
+    const mine = snake.id === playerId && snake.alive && ownPath;
+    const path = (mine ? ownPath : snakePath(prev, snake.segments, t)).map(center);
     const color = playerColor(snake.id);
     ctx.globalAlpha = snake.alive ? 1 : 0.4;
     ctx.lineCap = "round";
